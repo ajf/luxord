@@ -114,14 +114,15 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/StatusResponse' }
 
-  /GroupListtDelete.json:
+  /GroupListDelete.json:
     post:
       tags: [groups]
-      summary: Delete a group by name. Note the double "t" — that is the real spelling.
+      summary: Delete a group by name.
       description: >-
-        The firmware misspells this method. Because dispatch is by suffix, the
-        correctly spelled `GroupListDelete.json` does not reach it and answers
-        Status 1.
+        The controller's own diagnostic page calls a misspelled
+        "GroupListtDelete.json", which does not exist and answers Status 1.
+        This correctly spelled method is the real one, verified against
+        hardware.
       requestBody:
         required: true
         content:
@@ -697,9 +698,10 @@ components:
 
     Name:
       type: string
-      maxLength: 19
+      maxLength: 18
       description: >-
-        Silently truncated at 19 characters by the controller. Names are a
+        Silently truncated at 18 characters by the controller. Published
+        sources say 19; hardware says 18. Names are a
         de-facto unique key: delete and rename address members by name.
 
     Group:

@@ -217,7 +217,7 @@ LAM, and illumination commands target group numbers.
 | Group number | `GroupNumber` | `Grp` | u8 | 1–250 |
 | Intensity | `Intensity` | `Inten` | u8 | 0–100 (percent) |
 | Color | `Color` | `Colr` | u16 | see §3.3 |
-| Name | `Name` | `Name` | string | ≤ 19 chars, silently truncated |
+| Name | `Name` | `Name` | string | **≤ 18 chars**, silently truncated |
 
 **Read responses use the short spellings on ZDC/Luxor 2 and the long spellings on
 ZD. Request bodies use the long spellings on every generation** — `IlluminateGroup`
@@ -274,8 +274,13 @@ Three distinct identities, routinely confused:
   against it answers `Status:0`.
 - **List position** — the index of the entry in `GroupList`. Purely presentational,
   mutated by `GroupListReorder`. **Never** use it as an identity.
-- **Group name** — a de-facto unique key: `GroupListtDelete` and `GroupListRename`
+- **Group name** — a de-facto unique key: `GroupListDelete` and `GroupListRename`
   address groups *by name*, and the controller enforces uniqueness (`202`).
+
+**Name length is 18 characters, not 19** **[live]**. Published sources say 19;
+a 19-character name sent to this controller came back stored as 18. The
+truncation is silent, so a client that assumes 19 diverges from the controller
+on exactly one character.
 
 Maximum 250 groups.
 
@@ -406,13 +411,22 @@ Name truncated to 19. `205` if the number is taken, `202` if the name is taken.
 `{ "Name": string, "GroupNumber": u8, "Color": u16 }` → `Status`, `StatusStr`.
 **The only way to set a group's colour.** Full-record upsert — see §3.3.
 
-#### `POST /GroupListtDelete.json` **[firmware JS]**
+#### `POST /GroupListDelete.json` **[live]**
 `{ "Name": string }` → `Status`. Deletes **by name**. `201` if absent.
 
-> **The double "t" is real.** The method is spelled `GroupListtDelete` in the
-> firmware's own JavaScript. Any client must use the misspelling. Note that
-> because dispatch is suffix-based (§1.2), the correctly spelled
-> `GroupListDelete.json` does **not** reach it.
+> **Correction, and a caution about trusting the firmware's own code.** The
+> controller's diagnostic page (`/luxor.js`, §5) calls
+> `GroupListtDelete.json` — with two Ts — and this document previously recorded
+> that misspelling as the real method name on the strength of it.
+>
+> It is not. Against hardware, `GroupListtDelete.json` answers **`Status:1`**
+> and the correctly spelled `GroupListDelete.json` answers `Status:0` and
+> deletes the group **[live]**. The typo is a bug in the diagnostic page, whose
+> delete button consequently does nothing.
+>
+> The lesson generalises: `/luxor.js` is an excellent source for *field
+> spellings* inside request bodies, which it demonstrably gets right, but it is
+> not authoritative for method names. Verify those against the device.
 
 #### `POST /GroupListRename.json` **[community]**
 `{ "OldName": string, "NewName": string }` → `Status`. `202` if taken.
@@ -642,15 +656,21 @@ drift and say so — `luxord` exports
 
 `GET /` serves a gzip-encoded factory diagnostic page; `GET /luxor.js` serves its
 5,382-byte script **[live]**. The script is a primary source: it contains the
-exact request-field spellings for 11 methods, and it is where the
-`GroupListtDelete` misspelling and `GroupListAdd`'s `Color` field were
-discovered. It is worth re-reading after any firmware update — it is the only
+exact request-field spellings for 11 methods, and it is where
+`GroupListAdd`'s `Color` field was discovered. It is also where this document
+picked up a method name that does not exist, so read it for field spellings and
+verify method names against the device. It is worth re-reading after any firmware update — it is the only
 machine-readable description of the API the controller itself ships.
 
 Methods referenced by `/luxor.js`: `ControllerName`, `GroupListGet`,
 `GroupListAdd`, `GroupListEdit`, `GroupListtDelete`, `ColorListGet`,
 `ColorListSet`, `GetValidThemes`, `IlluminateGroup`, `IlluminateTheme`,
 `FlashLights`.
+
+Ten of those eleven are real. **`GroupListtDelete` is not** — it answers
+`Status:1`, and the real method is `GroupListDelete` (§4.2). Treat this page as
+authoritative for request *field names* and merely suggestive for method
+names.
 
 The page issues its requests with `XMLHttpRequest.send(jsonString)` and sets **no
 `Content-Type`** — which is how we know the controller ignores the header.
@@ -916,7 +936,7 @@ skew. The controller's clock was accurate.
 | Max groups | 250 |
 | Group number range | 1–250 |
 | Intensity range | 0–100 |
-| Max name length | 19 (silently truncated) |
+| Max name length | **18** (silently truncated) |
 | Theme slots — Luxor 2 | 40 (`ThemeIndex` 0–39) |
 | Theme slots — ZD / ZDC | 26 |
 | Palette slots | 250 (`C` 1–250) |
@@ -947,7 +967,7 @@ tagyoureit/homebridge-luxor and Insastephan/hass-luxor (slot-reservation and
 pacing behaviour observed in production) — and from FX Luminaire's own product
 documentation for feature semantics and limits. None of those sources documents
 the suffix dispatch, the missing `Content-Length`, the 40-slot theme capacity,
-the `GroupListAdd` colour field, the `GroupListtDelete` misspelling, status
+the `GroupListAdd` colour field, the 18-character name limit, status
 code `244`, or — most substantially — **the entire scheduling and clock
 subsystem in §4.7**, which all of them report as non-existent.
 

@@ -75,8 +75,13 @@ nix shell nixpkgs#cargo nixpkgs#rustc nixpkgs#gcc nixpkgs#clippy nixpkgs#rustfmt
 - **Verb-first method names exist** (`GetValidThemes`, `GetSchedule`,
   `GetTimeDate`) alongside the `<noun>Get` majority. Guessing only one
   convention finds only half the API.
-- **The delete method is spelled `GroupListtDelete`**, with two Ts, in the
-  firmware. Don't "fix" it.
+- **The delete method is `GroupListDelete`**, the ordinary spelling. The
+  controller's own `/luxor.js` calls a misspelled `GroupListtDelete` which does
+  not exist and answers `Status:1`; that page's delete button is broken. This
+  repo claimed the opposite for a while, on the strength of the firmware's own
+  code. `/luxor.js` is reliable for request field names, not method names.
+- **Names truncate at 18 characters, not 19.** Every published source says 19.
+  Hardware says 18, silently.
 - **Responses have no `Content-Length`.** The body ends at connection close.
   This is ordinary HTTP/1.1 (RFC 9112 §6.3) and `reqwest` handles it; there is
   an end-to-end test asserting exactly that, because it is the premise behind

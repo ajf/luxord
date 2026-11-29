@@ -20,9 +20,7 @@ use crate::types::{
 
 /// Every method this client knows how to call.
 ///
-/// The string form is what goes on the wire. Note [`Method::GroupListDelete`]:
-/// the firmware spells it `GroupListtDelete`, with two Ts, and because dispatch
-/// is by suffix (protocol §1.2) the correctly spelled path does *not* reach it.
+/// The string form is what goes on the wire.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Method {
     ControllerName,
@@ -69,8 +67,7 @@ impl Method {
             Self::GroupListGet => "GroupListGet",
             Self::GroupListAdd => "GroupListAdd",
             Self::GroupListEdit => "GroupListEdit",
-            // Firmware typo, deliberate. See the type docs.
-            Self::GroupListDelete => "GroupListtDelete",
+            Self::GroupListDelete => "GroupListDelete",
             Self::GroupListRename => "GroupListRename",
             Self::GroupListReorder => "GroupListReorder",
             Self::GroupListClear => "GroupListClear",
@@ -686,9 +683,14 @@ mod tests {
     // see docs/luxor-protocol.md "Validation values".
 
     #[test]
-    fn the_delete_method_keeps_the_firmware_typo() {
-        assert_eq!(Method::GroupListDelete.wire_name(), "GroupListtDelete");
-        assert_eq!(Method::GroupListDelete.path(), "/GroupListtDelete.json");
+    fn the_delete_method_uses_the_api_spelling_not_the_javascript_one() {
+        // The controller's own /luxor.js calls "GroupListtDelete.json", with
+        // two Ts, and that was documented here as a firmware quirk. It is not:
+        // the API implements the correctly spelled method, and the misspelled
+        // path answers Status 1. The typo is a bug in the factory diagnostic
+        // page, whose delete button therefore does nothing.
+        assert_eq!(Method::GroupListDelete.wire_name(), "GroupListDelete");
+        assert_eq!(Method::GroupListDelete.path(), "/GroupListDelete.json");
     }
 
     #[test]

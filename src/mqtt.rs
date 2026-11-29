@@ -1534,7 +1534,7 @@ mod tests {
         assert!(note.is_none());
 
         let (name, note) = admin_name("an-extremely-long-group-name").unwrap();
-        assert_eq!(name.as_str().chars().count(), 19);
+        assert_eq!(name.as_str().chars().count(), 18);
         assert!(note.unwrap().contains("truncated"));
     }
 

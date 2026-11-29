@@ -17,7 +17,9 @@
 //!   (§4.6);
 //! - `ThemeGet` answers `Status:0` for an empty-but-existing slot and
 //!   `Status:251` past capacity (§3.2);
-//! - the delete method is spelled `GroupListtDelete` (§4.2);
+//! - the delete method is `GroupListDelete`, despite the firmware's own
+//!   diagnostic page calling a misspelled `GroupListtDelete` that does not
+//!   exist (§4.2);
 //! - and the response encoder's exact whitespace, so the client's parser is
 //!   exercised against the real shape rather than a tidy one.
 
@@ -42,7 +44,7 @@ const METHODS: &[&str] = &[
     "GetScheduleList",
     "ColorWheelListGet",
     "ThemeListReorder",
-    "GroupListtDelete",
+    "GroupListDelete",
     "GroupListReorder",
     "ThemeListRename",
     "GroupListRename",
@@ -382,7 +384,7 @@ impl Simulator {
             "GroupListGet" => self.group_list_response(0),
             "GroupListAdd" => self.group_list_add(body),
             "GroupListEdit" => self.group_list_edit(body),
-            "GroupListtDelete" => self.group_list_delete(body),
+            "GroupListDelete" => self.group_list_delete(body),
             "GroupListRename" => self.group_list_rename(body),
             "GroupListReorder" => self.group_list_reorder(body),
             "GroupListClear" => {
@@ -1347,18 +1349,18 @@ mod tests {
     }
 
     #[test]
-    fn the_delete_method_needs_the_double_t() {
+    fn the_misspelled_delete_from_the_diagnostic_page_does_not_exist() {
         let mut sim = Simulator::new();
-        // Correct English spelling: unknown method, because dispatch is by
-        // suffix and nothing ends in "GroupListDelete".
+        // /luxor.js calls this. It answers Status 1 on real hardware, so the
+        // page's delete button is simply broken.
         assert_eq!(
-            sim.handle("/GroupListDelete.json", r#"{"Name":"Group 1"}"#),
+            sim.handle("/GroupListtDelete.json", r#"{"Name":"Group 1"}"#),
             r#"{ "Status":1 }"#
         );
         assert_eq!(sim.group_count(), 1);
-        // The firmware's spelling works.
+        // The correctly spelled method is the real one.
         assert_eq!(
-            sim.handle("/GroupListtDelete.json", r#"{"Name":"Group 1"}"#),
+            sim.handle("/GroupListDelete.json", r#"{"Name":"Group 1"}"#),
             r#"{ "Status":0 }"#
         );
         assert_eq!(sim.group_count(), 0);

@@ -57,7 +57,8 @@ The ones that shaped the code:
   mid-response drop surfaces as a body-decode error rather than a timeout.
   Treated as transient and retried.
 - **Method dispatch is by path suffix.** `XXThemeGet.json` executes `ThemeGet`.
-- **The delete method is misspelled `GroupListtDelete`** in the firmware.
+- **The delete method is `GroupListDelete`** — the firmware's diagnostic page
+  calls a misspelled variant that does not exist.
 - **Fixture commands must be ≥1 s apart** or they are silently dropped with a
   `Status:0` success. The executor delays rather than lets that happen.
 - **Switching commands are not idempotent-safe**; a timed-out `IlluminateGroup`

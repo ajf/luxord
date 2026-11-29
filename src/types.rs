@@ -277,7 +277,10 @@ impl ColorRef {
 pub struct Name(String);
 
 impl Name {
-    pub const MAX_LEN: usize = 19;
+    /// Measured against hardware: a 19-character name came back stored as 18.
+    /// Every published source says 19; they are wrong, or at least wrong for
+    /// this firmware.
+    pub const MAX_LEN: usize = 18;
 
     pub fn new(value: &str) -> Result<Self, DomainError> {
         let trimmed = value.trim();
@@ -491,14 +494,22 @@ mod tests {
 
     #[test]
     fn names_truncate_the_way_the_controller_does() {
-        // 19 as a literal, deliberately. The limit is the controller's, not
+        // 18 as a literal, deliberately. The limit is the controller's, not
         // ours to choose: asserting against Name::MAX_LEN would keep passing
-        // if the constant drifted, while the hardware carried on truncating at
-        // 19 and local state silently diverged from it.
-        assert_eq!(Name::MAX_LEN, 19);
+        // if the constant drifted, while the hardware carried on truncating
+        // and local state silently diverged from it.
+        //
+        // Worth knowing what this test could NOT catch: it was pinned to 19,
+        // matching a constant inherited from community documentation, and both
+        // were wrong. The pair agreed with each other and disagreed with the
+        // hardware, which only showed up when a 19-character name came back
+        // from a real controller stored as 18. A literal guards against
+        // someone editing the constant; nothing but hardware guards against
+        // the constant having been wrong all along.
+        assert_eq!(Name::MAX_LEN, 18);
         let long = "a-very-long-group-name-indeed";
         let name = Name::new(long).unwrap();
-        assert_eq!(name.as_str().chars().count(), 19);
+        assert_eq!(name.as_str().chars().count(), 18);
         assert!(Name::was_truncated(long));
         assert!(!Name::was_truncated("Front Path"));
         assert!(Name::new("   ").is_err());
