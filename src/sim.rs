@@ -677,7 +677,11 @@ impl Simulator {
                 group.color = req.color;
                 status_only(0)
             }
-            None => status_only(242),
+            // 201, not 242. Observed live: editing a group absent from the list
+            // is a precondition failure, not a bad group number — the number can
+            // be perfectly valid and driving real fixtures; it is the list
+            // *entry* that is missing. GroupListAdd first.
+            None => status_only(201),
         }
     }
 
@@ -1439,6 +1443,34 @@ mod tests {
             sim.handle("/GroupListGet.json", "{}")
                 .contains(r#""Inten":0"#)
         );
+    }
+
+    #[test]
+    fn editing_an_unlisted_group_is_a_precondition_failure() {
+        // A group number can be valid and driving real fixtures while absent
+        // from the naming table (protocol §3.1). Editing it then fails with
+        // 201, and the caller must GroupListAdd first — which is precisely
+        // what makes colour unreachable for an unlisted group, since the
+        // colour lives in the list record.
+        let mut sim = Simulator::new();
+        assert_eq!(
+            sim.handle(
+                "/GroupListEdit.json",
+                r#"{"Name":"Group 26","GroupNumber":26,"Color":4}"#
+            ),
+            r#"{ "Status":201 }"#
+        );
+        assert_eq!(sim.group_count(), 1, "nothing should have been created");
+
+        // Add it, and the colour lands.
+        assert_eq!(
+            sim.handle(
+                "/GroupListAdd.json",
+                r#"{"Name":"Group 26","GroupNumber":26,"Color":4}"#
+            ),
+            r#"{ "Status":0 }"#
+        );
+        assert_eq!(sim.group_color(26), Some(4));
     }
 
     #[test]
