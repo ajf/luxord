@@ -815,6 +815,13 @@ The practical consequences for a client:
 - Whether the sunrise/sunset offset granularity is ±1 min or ±15 min (sources
   disagree; likely a firmware difference). The wire format carries minutes, so
   any restriction is in the facepack UI rather than the protocol.
+- **One unexplained dropped command.** An `ExtinguishAll` answered `Status:0`
+  and did not take effect, 26 seconds after the previous fixture command — far
+  outside the 1 s window, so the documented silent-drop rule does not explain
+  it. A direct call moments later worked, and a timestamped reproduction with
+  the same command pair 3 s apart worked. Observed once, not reproduced, cause
+  unknown. If the drop window turns out to be longer or differently measured
+  than §1.3 claims, this is the evidence that will point at it.
 - Whether a controller password (`Restricted`) changes the authentication story
   at all, or only gates theme edits.
 - Whether other verb-first methods remain unfound. `GetSchedule` was found by
