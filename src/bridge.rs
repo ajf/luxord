@@ -10,7 +10,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use rumqttc::{AsyncClient, Event, Incoming, LastWill, MqttOptions, QoS};
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 
 use crate::client::{Client, ClientError};
 use crate::config::MqttSection;
@@ -510,7 +510,39 @@ impl Bridge {
         )
     }
 
-    pub async fn run(self, mut eventloop: rumqttc::EventLoop, mut shutdown: watch::Receiver<bool>) {
+    pub async fn run(self, eventloop: rumqttc::EventLoop, mut shutdown: watch::Receiver<bool>) {
+        // The event loop gets its own task, and this one never awaits it.
+        //
+        // rumqttc only transmits queued packets while the loop is being
+        // polled, and `AsyncClient::publish` blocks once its request channel
+        // fills. Polling inside the same select! as the publishing meant that
+        // announcing a real installation — 37 lights plus scenes, buttons and
+        // sensors, comfortably past the channel's 64 — filled the channel,
+        // blocked the publish, and so stopped the loop that would have drained
+        // it. A deadlock on the first connect, on any system large enough.
+        //
+        // Separating them means publishes can await freely, because something
+        // is always draining.
+        let (incoming_tx, mut incoming) = mpsc::channel::<Incoming>(64);
+        let pump = tokio::spawn(async move {
+            let mut eventloop = eventloop;
+            loop {
+                match eventloop.poll().await {
+                    Ok(Event::Incoming(packet)) => {
+                        if incoming_tx.send(packet).await.is_err() {
+                            return; // bridge gone
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(error) => {
+                        // rumqttc reconnects on its own; log and let it.
+                        tracing::warn!(%error, "mqtt connection error");
+                        tokio::time::sleep(Duration::from_secs(5)).await;
+                    }
+                }
+            }
+        });
+
         let mut snapshots = self.snapshots.clone();
         loop {
             tokio::select! {
@@ -522,33 +554,34 @@ impl Bridge {
                             .publish(&availability_message(&self.topics, false))
                             .await;
                         let _ = self.mqtt.disconnect().await;
+                        pump.abort();
                         tracing::info!("mqtt bridge shutting down");
                         return;
                     }
                 }
                 changed = snapshots.changed() => {
                     if changed.is_err() {
+                        pump.abort();
                         return; // poller gone
                     }
                     self.publish_state().await;
                 }
-                event = eventloop.poll() => {
-                    match event {
-                        Ok(Event::Incoming(Incoming::ConnAck(_))) => {
+                packet = incoming.recv() => {
+                    match packet {
+                        Some(Incoming::ConnAck(_)) => {
                             tracing::info!("connected to broker");
                             self.on_connect().await;
                         }
-                        Ok(Event::Incoming(Incoming::Publish(publish))) => {
+                        Some(Incoming::Publish(publish)) => {
                             let topic = publish.topic.clone();
                             let payload =
                                 String::from_utf8_lossy(&publish.payload).into_owned();
                             self.on_message(&topic, &payload).await;
                         }
-                        Ok(_) => {}
-                        Err(error) => {
-                            // rumqttc reconnects on its own; log and let it.
-                            tracing::warn!(%error, "mqtt connection error");
-                            tokio::time::sleep(Duration::from_secs(5)).await;
+                        Some(_) => {}
+                        None => {
+                            tracing::warn!("mqtt event pump stopped");
+                            return;
                         }
                     }
                 }
@@ -571,12 +604,16 @@ impl Bridge {
 
     async fn publish_discovery(&self) {
         let snapshot = self.snapshots.borrow().clone();
+        let mut sent = 0usize;
         for message in discovery_messages(&snapshot, &self.topics, &self.device, &self.color_groups)
         {
             if let Err(error) = self.publish(&message).await {
                 tracing::warn!(topic = %message.topic, %error, "discovery publish failed");
+            } else {
+                sent += 1;
             }
         }
+        tracing::info!(entities = sent, "published discovery");
     }
 
     async fn publish_state(&self) {
