@@ -123,6 +123,18 @@ supports manual IP entry, and `luxord` requires a configured address.
 
 ### 1.5 Surfaces that are not this API
 
+Most of what this section describes lives on the **facepack**: the removable
+control module on the front of the Luxor transformer, with a colour LCD, a
+clickable scroll wheel, and Home and Help buttons. It is the system's only
+local UI and effectively its brain — it holds the astronomic clock and the A–G
+programs, exposes the fixture assignment ports, and carries its own firmware,
+versioned separately from the chassis and the fixture boards and updated by SD
+card. It is fully removable and connects to the transformer by an RJ-11 cable
+extendable to 1000 ft, so it can be unclipped and carried out to the fixtures.
+
+The short version of this whole section: **everything the network cannot reach
+is on the facepack.**
+
 - **Fixture-to-group assignment is stored in the fixture, not the controller**
   **[vendor docs]**. This is the single most important fact about this system
   and it explains several otherwise baffling observations: the controller has
