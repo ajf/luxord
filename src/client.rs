@@ -439,7 +439,7 @@ impl Client {
     }
 
     /// Raw colour-wheel list. The entry structure is undocumented
-    /// (protocol §6.3), so the JSON is handed back as-is.
+    /// (protocol §6.4), so the JSON is handed back as-is.
     pub async fn color_wheel_list(&self) -> Result<Vec<serde_json::Value>, ClientError> {
         let resp: wire::ColorWheelListResp = self
             .call(Method::ColorWheelListGet, &wire::Empty {})

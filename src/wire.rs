@@ -444,7 +444,7 @@ pub struct ColorWheelListResp {
     pub list_size: u16,
     /// Entry structure is undocumented and was empty on every controller
     /// observed, so the raw JSON is kept rather than guessed at
-    /// (protocol §6.3).
+    /// (protocol §6.4).
     #[serde(rename = "CWList", default)]
     pub cw_list: Vec<serde_json::Value>,
 }

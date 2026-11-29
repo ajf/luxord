@@ -123,10 +123,31 @@ supports manual IP entry, and `luxord` requires a configured address.
 
 ### 1.5 Surfaces that are not this API
 
-- **Fixture serial learning** uses the LAM (Light Assignment Module), a dongle on
-  the phone's audio port, over an undocumented, un-reverse-engineered
-  protocol **[community]**. `AssignLight` consumes a serial number but nothing in
-  this API can enumerate serials.
+- **Fixture-to-group assignment is stored in the fixture, not the controller**
+  **[vendor docs]**. This is the single most important fact about this system
+  and it explains several otherwise baffling observations: the controller has
+  no fixture inventory and no method to enumerate one (§6.3), a group can exist
+  and address nothing (§3.1), and assignments survive a controller power loss
+  or swap.
+
+  Two ways to assign, neither over HTTP:
+
+  1. **At the facepack, with no accessory.** Insert two leads from a single
+     fixture into the **ASSIGNMENT PORTS** on the front of the facepack; the
+     assignment screen appears automatically, or force it via `SETUP` →
+     `ASSIGN`. Choose the group, then `PROGRAM` to write it; the screen reports
+     "Assignment Successful" or "Assignment Failed". One fixture at a time —
+     more than one at once fails. Practical at install time, awkward once runs
+     are buried.
+  2. **Wirelessly, with a hand-held tool.** The **LAM** (Light Assignment
+     Module, `FX-LAM-A`) plugs into a phone's headphone jack — modern phones
+     need a model-specific adapter — and uses "ActivAssign" to assign a
+     pointed-at fixture to groups 1–250 from the Luxor app. **The LAM is
+     legacy**; FX's stated replacement is the **LumaKey Utility**.
+
+  `AssignLight` exists in the API and takes a serial number, but nothing in the
+  API can *discover* serials, and the assignment tools' own protocol is
+  undocumented and un-reverse-engineered **[community]**.
 - **Firmware updates** are out of band: `.efi` files on an SD card into the
   facepack **[community]**.
 - **Schedules, programs and the clock** are facepack-local. See §6.
@@ -196,8 +217,9 @@ Three distinct identities, routinely confused:
 - **Group number** — the stable, addressable identity. Key on this.
 
   A fixture must have been **assigned** to a group before any group-addressed
-  command reaches it, and assignment happens with the LAM dongle (§1.5), not
-  over HTTP. An unassigned fixture is invisible to `IlluminateGroup` while
+  command reaches it, and assignment happens at the facepack or with a
+  hand-held tool (§1.5), never over HTTP — the group number lives in the
+  fixture. An unassigned fixture is invisible to `IlluminateGroup` while
   still responding to the broadcasts (`IlluminateAll`, `ExtinguishAll`) and to
   schedule entries aimed at `Number: 255` — all verified on hardware. The
   group list can therefore describe groups that address nothing, and the API
@@ -253,7 +275,7 @@ Palette slot: `{ "C": 1–250, "Hue": 0–359, "Sat": 0–100 }` **[live]**.
   `ListSize: 250`.
 - `ColorWheelListGet` reports `ListSize: 10` with `CWList: []` on an unprogrammed
   controller **[live]**; the per-entry structure is **still undocumented** and
-  remains an open question (§6.3).
+  remains an open question (§6.4).
 - The fixtures' LED boards are physically RGBW, but **the protocol is
   hue/saturation/intensity only** — there is no way to address R/G/B/W channels.
   The controller performs the HSI→RGBW mix internally.
@@ -453,8 +475,8 @@ on an unprogrammed controller.
 
 #### `POST /AssignLight.json` **[community]**
 `{ "SerialNumber": int, "GroupNumber": u8 }` → `Status`. Assigns a fixture to a
-group. Serial numbers come from the LAM dongle (§1.5), not from this API; may
-only work inside `FlashLights` mode.
+group. Serial numbers come from the assignment tool (§1.5), not from this API;
+may only work inside `FlashLights` mode.
 
 ### 4.7 Schedules and the clock
 
@@ -684,7 +706,31 @@ must **feature-detect** via `Status:1` and derive generation from the
 This matters because API behaviour is *not* guaranteed stable across firmware:
 breakage after facepack updates has been reported, with no published resolution.
 
-### 6.3 Open questions
+### 6.3 There is no fixture inventory
+
+38 candidate method names were probed across both of this API's naming
+conventions — `AssignmentListGet`, `AssignmentGet`, `LightListGet`,
+`GetLights`, `FixtureListGet`, `GetFixtures`, `LightSourceListGet`,
+`SerialNumberListGet`, `GetInventory`, `LightCountGet`, plus load and wattage
+variants. **Every one answers `Status:1`** **[live]**.
+
+This is not an oversight in the API. Fixture-to-group assignment is stored *in
+each fixture* (§1.5), so the controller genuinely does not know what is
+connected to it, how many there are, or what they are capable of. It knows
+only the group *names* someone typed into it.
+
+The practical consequences for a client:
+
+- You cannot discover fixtures, count them, or read their serial numbers.
+- You cannot determine which groups actually address anything. A group with no
+  assigned fixtures reads back normally and accepts every command with
+  `Status:0`.
+- You cannot determine which fixtures have colour boards (§3.3), so colour
+  capability has to be declared in configuration.
+- An installation that has never been assigned looks, over the API, exactly
+  like a working one.
+
+### 6.4 Open questions
 
 - **`SetSchedule`'s and `ClearSchedule`'s request shapes.** Both exist; both are
   inferred from the read shape (§4.7). This is the highest-value thing a capture
