@@ -228,6 +228,41 @@ Three distinct identities, routinely confused:
 
 - **Group number** — the stable, addressable identity. Key on this.
 
+  **`GroupList` is a naming table, not an inventory, and it can disagree with
+  reality.** This is the single most practically important gotcha in the
+  protocol, and it is documented nowhere else.
+
+  Two independent pieces of state are involved:
+
+  - each **fixture** stores its own group number, written at assignment time
+    (§1.5);
+  - the **controller** keeps a list of `(name, number)` pairs, written when
+    somebody names a group.
+
+  Nothing reconciles them. `IlluminateGroup` takes a raw number and does not
+  consult the list at all, so a group can be fully functional while absent from
+  `GroupListGet` — and conversely a group can be listed, enumerable, and
+  address nothing.
+
+  Observed on live hardware: `GroupListGet` returned exactly one entry,
+  `{"Name":"Group 1","Grp":1,...}`, while every fixture in the installation was
+  assigned to **group 26**, which the list did not mention. Commands to group 1
+  returned `Status:0` and moved nothing; `IlluminateGroup` on 26 worked
+  perfectly. The installer had assigned the fixtures and never named the group.
+
+  The consequence for any client that enumerates groups — this one, the
+  official app, every integration — is that it shows controls for groups that
+  do nothing, and offers no control for the group that actually works. There is
+  no API-side way to detect the mismatch: both halves report success.
+
+  The fix is one call, `GroupListAdd` with the real group number, after which
+  the group enumerates normally.
+
+  To *find* an unlisted group, binary-search `IlluminateGroup` over 1..=250
+  with a human watching: extinguish, light a candidate range, ask. Eight rounds
+  settles it, and `src/bin/luxor-probe.rs` is not the tool for this — the
+  search needs eyes, not status codes.
+
   A fixture must have been **assigned** to a group before any group-addressed
   command reaches it, and assignment happens at the facepack or with a
   hand-held tool (§1.5), never over HTTP — the group number lives in the
