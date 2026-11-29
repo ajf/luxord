@@ -1,0 +1,26 @@
+# Container image for luxord (glibc dynamic build).
+#
+# Prebuilt multi-arch images are published by CI:
+#   podman pull ghcr.io/ajf/luxord:latest
+# To build it yourself:
+#   podman build -t ghcr.io/ajf/luxord -f packaging/Containerfile .
+#
+# Runtime expects a config at /etc/luxord/config.toml (see
+# config.example.toml); mount it read-only.
+
+FROM docker.io/library/rust:1-bookworm AS build
+WORKDIR /src
+COPY . .
+RUN cargo build --release --bin luxord
+
+# distroless/cc — glibc + libgcc + CA certificates, no shell or package
+# manager. There are no native dependencies: the HTTP client is hand-written
+# over a TcpStream and the MQTT client has TLS disabled, so nothing here needs
+# OpenSSL. The :nonroot tag runs as uid 65532; the daemon binds only its
+# metrics port, which is above 1024.
+FROM gcr.io/distroless/cc-debian12:nonroot
+COPY --from=build /src/target/release/luxord /usr/local/bin/luxord
+COPY LICENSE /usr/share/doc/luxord/
+ENV LUXORD_CONFIG=/etc/luxord/config.toml
+EXPOSE 9128
+ENTRYPOINT ["/usr/local/bin/luxord"]

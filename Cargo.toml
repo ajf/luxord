@@ -1,0 +1,36 @@
+[package]
+name = "luxord"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "GPL-3.0-or-later"
+authors = ["Andrew Forgue <andrew@forgue.io>"]
+description = "FX Luminaire Luxor controller bridge: MQTT/Home Assistant, Prometheus exporter, and protocol tooling"
+repository = "https://github.com/ajf/luxord"
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "signal", "net", "io-util"] }
+axum = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+thiserror = "2"
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# MQTT client. default-features off drops the TLS stack: the broker is a pod
+# neighbour on the trusted pod subnet and speaks plaintext 1883.
+rumqttc = { version = "0.24", default-features = false }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+# No HTTP client crate. The controller speaks HTTP/1.1 with no TLS, no
+# redirects, no chunked encoding and no Content-Length (body runs to EOF,
+# protocol "Transport"), so the whole client is ~80 lines over a TcpStream.
+# Pulling reqwest/hyper in for that would add a TLS stack we never use.
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util", "test-util"] }
+
+[profile.release]
+lto = true
+codegen-units = 1

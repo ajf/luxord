@@ -1,0 +1,63 @@
+# luxord configuration. Deployed to /etc/luxord/config.toml
+# (override the path with LUXORD_CONFIG).
+#
+# Unknown keys are rejected rather than ignored, so a typo fails at startup
+# instead of silently disabling something.
+
+[controller]
+# host[:port]; port defaults to 80. No built-in default — this is site data.
+# The controller registers a DHCP hostname of the form luxor-*, lxzdc-* or
+# lxtwo-*, which is usually the easiest way to find it.
+address = "lxtwo-000000000.example.lan"
+
+# Per-request timeout. 3s is the recommended value: the controller normally
+# answers in 80-250ms, but a Wi-Fi unit in power-save occasionally stalls.
+timeout_seconds = 3
+
+# Read attempts. Only read methods are ever retried — a switching command that
+# timed out may already have taken effect.
+attempts = 3
+
+# Permits the operations that can destroy the installation's programming:
+# GroupListClear, ThemeListClear, and the schedule writes (whose request shape
+# is inferred from the read shape rather than confirmed against hardware).
+# Leave this off unless you specifically want them.
+allow_destructive = false
+
+[poll]
+# Group intensities: one call, and the only thing that changes on its own.
+fast_seconds = 30
+# Themes, theme definitions, palette, schedule programs, clock: many calls,
+# and they only change when somebody edits the system.
+slow_seconds = 600
+# Consecutive failed cycles before reporting offline. Above one deliberately:
+# a sleeping Wi-Fi controller drops the occasional request.
+failures_before_offline = 3
+
+# Remove this table entirely to run as a Prometheus exporter and nothing else.
+[mqtt]
+host = "broker.example.lan"
+port = 1883
+username = "luxord"
+# Either inline...
+# password = "..."
+# ...or from a file, so the config can be readable while the credential is not.
+password_file = "/etc/luxord/mqtt.password"
+
+client_id = "luxord"
+prefix = "luxor"
+discovery_prefix = "homeassistant"
+node_id = "luxor"
+device_name = "Luxor Landscape Lighting"
+keep_alive_seconds = 30
+
+# Groups whose fixtures have colour (ZDC) boards.
+#
+# This has to be declared because the protocol cannot report it: the controller
+# will accept a colour for a monochrome group and nothing will happen. Groups
+# listed here get a colour picker in Home Assistant; everything else gets
+# brightness only. An empty list means brightness-only for everything.
+color_groups = []
+
+[metrics]
+listen = "0.0.0.0:9128"

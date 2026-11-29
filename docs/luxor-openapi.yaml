@@ -1,0 +1,926 @@
+# OpenAPI 3.1 description of the FX Luminaire Luxor local HTTP/JSON API.
+#
+# Companion to docs/luxor-protocol.md, which is the authoritative document:
+# several of this protocol's behaviours cannot be expressed in OpenAPI at all
+# and are only described there. In particular:
+#
+#   * Method dispatch is by path SUFFIX, so every path below also matches any
+#     string ending in it (protocol §1.2).
+#   * Responses carry no Content-Length; the body ends at connection close
+#     (§1.1).
+#   * HTTP is always 200, including for application errors. The `Status` field
+#     in the body is the only success signal (§2).
+#   * Commands that push to fixtures must be >= 1s apart or they are silently
+#     dropped while still answering Status 0 (§1.3).
+#
+# Two type corrections relative to the widely circulated community description,
+# both of which make that version unable to represent real responses:
+#
+#   * `Status` is uint16, not uint8 — codes reach 252.
+#   * group/theme `Colr`/`Color` is uint16, not uint8 — 65535 means DMX.
+
+openapi: 3.1.0
+info:
+  title: FX Luminaire Luxor local API
+  version: "0.1.0"
+  description: >-
+    Reverse-engineered, validated against a live Luxor 2 (lxtwo-) controller.
+    No authentication of any kind: anything that can reach TCP/80 has full
+    administrative control. Treat the controller as trusted-LAN-only.
+  license:
+    name: GPL-3.0-or-later
+
+servers:
+  - url: http://{controller}
+    description: The controller on the local network.
+    variables:
+      controller:
+        default: luxor.invalid
+        description: Controller address. Port 80 unless reconfigured.
+
+tags:
+  - name: identity
+  - name: groups
+  - name: themes
+  - name: illumination
+  - name: color
+  - name: commissioning
+  - name: schedule
+    description: >-
+      Undocumented outside this project. Verb-first method names; see
+      protocol §4.7.
+
+paths:
+  /ControllerName.json:
+    post:
+      tags: [identity]
+      summary: Controller name, link type and signal strength.
+      description: >-
+        The `Controller` prefix is the only capability signal the protocol
+        offers — luxor- (ZD), lxzdc- (ZDC), lxtwo- (Luxor 2). There is no
+        method that reports a firmware version.
+      requestBody: { $ref: '#/components/requestBodies/Empty' }
+      responses:
+        '200':
+          description: Always 200; check `Status`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ControllerNameResponse' }
+
+  /GroupListGet.json:
+    post:
+      tags: [groups]
+      summary: Every configured group.
+      requestBody: { $ref: '#/components/requestBodies/Empty' }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GroupListResponse' }
+
+  /GroupListAdd.json:
+    post:
+      tags: [groups]
+      summary: Create a group.
+      description: >-
+        Status 205 if the number is taken, 202 if the name is taken. The name
+        is silently truncated to 19 characters.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GroupRecordRequest' }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StatusResponse' }
+
+  /GroupListEdit.json:
+    post:
+      tags: [groups]
+      summary: Set a group's name and colour. The only way to set colour.
+      description: >-
+        A full-record upsert: name, number and colour are all written. Read the
+        group first or its name is clobbered.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GroupRecordRequest' }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StatusResponse' }
+
+  /GroupListtDelete.json:
+    post:
+      tags: [groups]
+      summary: Delete a group by name. Note the double "t" — that is the real spelling.
+      description: >-
+        The firmware misspells this method. Because dispatch is by suffix, the
+        correctly spelled `GroupListDelete.json` does not reach it and answers
+        Status 1.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ByNameRequest' }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StatusResponse' }
+
+  /GroupListRename.json:
+    post:
+      tags: [groups]
+      summary: Rename a group.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RenameRequest' }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StatusResponse' }
+
+  /GroupListReorder.json:
+    post:
+      tags: [groups]
+      summary: Reorder the group list (presentational only).
+      description: Must list every existing group exactly once, else Status 201.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [GroupNumbers]
+              properties:
+                GroupNumbers:
+                  type: array
+                  items: { $ref: '#/components/schemas/GroupNumber' }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StatusResponse' }
+
+  /GroupListClear.json:
+    post:
+      tags: [groups]
+      summary: Delete every group. Destructive.
+      requestBody: { $ref: '#/components/requestBodies/Empty' }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GroupListResponse' }
+
+  /ThemeListGet.json:
+    post:
+      tags: [themes]
+      summary: The theme list and the Restricted flag.
+      description: >-
+        `Restricted` non-zero means theme editing is locked in the controller's
+        setup menu and theme writes will be refused. Check it before any theme
+        mutation.
+      requestBody: { $ref: '#/components/requestBodies/Empty' }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ThemeListResponse' }
+
+  /GetValidThemes.json:
+    post:
+      tags: [themes]
+      summary: Which theme slots are populated.
+      requestBody: { $ref: '#/components/requestBodies/Empty' }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  Status: { $ref: '#/components/schemas/Status' }
+                  ThemeIndexes:
+                    type: array
+                    items: { $ref: '#/components/schemas/ThemeIndex' }
+
+  /ThemeGet.json:
+    post:
+      tags: [themes]
+      summary: A theme's definition.
+      description: >-
+        Status 251 for an index at or past capacity, and for a request that
+        omits ThemeIndex. An existing-but-empty slot answers Status 0 with an
+        empty Groups array.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ThemeIndex]
+              properties:
+                ThemeIndex: { $ref: '#/components/schemas/ThemeIndex' }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  Status: { $ref: '#/components/schemas/Status' }
+                  Groups:
+                    type: array
+                    items: { $ref: '#/components/schemas/ThemeGroup' }
+
+  /ThemeSet.json:
+    post:
+      tags: [themes]
+      summary: Replace a theme's definition.
+      description: >-
+        The only durable write in the protocol. The facepack's schedule
+        reapplies theme-stored values, so mutating the theme a program invokes
+        is the only network-reachable way to make a change survive sunset.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ThemeIndex, Groups]
+              properties:
+                ThemeIndex: { $ref: '#/components/schemas/ThemeIndex' }
+                Groups:
+                  type: array
+                  items: { $ref: '#/components/schemas/ThemeGroup' }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StatusResponse' }
+
+  /ThemeClear.json:
+    post:
+      tags: [themes]
+      summary: Empty a theme, keeping the slot.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ThemeIndex]
+              properties:
+                ThemeIndex: { $ref: '#/components/schemas/ThemeIndex' }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StatusResponse' }
+
+  /ThemeListAdd.json:
+    post:
+      tags: [themes]
+      summary: Name a theme slot.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ThemeIndex, Name]
+              properties:
+                ThemeIndex: { $ref: '#/components/schemas/ThemeIndex' }
+                Name: { $ref: '#/components/schemas/Name' }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StatusResponse' }
+
+  /ThemeListDelete.json:
+    post:
+      tags: [themes]
+      summary: Delete a theme by name.
+      description: Status 102 when theme editing is restricted — not 252, for this method.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ByNameRequest' }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StatusResponse' }
+
+  /ThemeListRename.json:
+    post:
+      tags: [themes]
+      summary: Rename a theme.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RenameRequest' }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StatusResponse' }
+
+  /ThemeListReorder.json:
+    post:
+      tags: [themes]
+      summary: Reorder the theme list.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ThemeIndexes]
+              properties:
+                ThemeIndexes:
+                  type: array
+                  items: { $ref: '#/components/schemas/ThemeIndex' }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StatusResponse' }
+
+  /ThemeListClear.json:
+    post:
+      tags: [themes]
+      summary: Delete every theme. Destructive.
+      requestBody: { $ref: '#/components/requestBodies/Empty' }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StatusResponse' }
+
+  /IlluminateGroup.json:
+    post:
+      tags: [illumination]
+      summary: Set a group's intensity.
+      description: >-
+        Must be >= 1s after the previous fixture-pushing command or it is
+        silently dropped with Status 0. Note the field is `Intensity` (long
+        form) even on generations whose read path answers `Inten`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [GroupNumber, Intensity]
+              properties:
+                GroupNumber: { $ref: '#/components/schemas/GroupNumber' }
+                Intensity: { $ref: '#/components/schemas/Intensity' }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StatusResponse' }
+
+  /IlluminateTheme.json:
+    post:
+      tags: [illumination]
+      summary: Activate or deactivate a theme.
+      description: >-
+        OnOff 0 drives intensities to zero; non-zero applies the theme's stored
+        intensities. The firmware's own diagnostic page sends ThemeIndex as a
+        string; a number is also accepted.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ThemeIndex, OnOff]
+              properties:
+                ThemeIndex: { $ref: '#/components/schemas/ThemeIndex' }
+                OnOff: { type: integer, minimum: 0, maximum: 255 }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StatusResponse' }
+
+  /IlluminateAll.json:
+    post:
+      tags: [illumination]
+      summary: All groups to 75 percent — NOT full brightness.
+      requestBody: { $ref: '#/components/requestBodies/Empty' }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StatusResponse' }
+
+  /ExtinguishAll.json:
+    post:
+      tags: [illumination]
+      summary: All groups to zero, all themes off, and exit FlashLights mode.
+      requestBody: { $ref: '#/components/requestBodies/Empty' }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StatusResponse' }
+
+  /ColorListGet.json:
+    post:
+      tags: [color]
+      summary: The colour palette. Populated slots only.
+      description: Absent (Status 1) on a ZD, which has no colour support.
+      requestBody: { $ref: '#/components/requestBodies/Empty' }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  Status: { $ref: '#/components/schemas/Status' }
+                  ListSize: { type: integer, const: 250 }
+                  ColorList:
+                    type: array
+                    items: { $ref: '#/components/schemas/PaletteEntry' }
+
+  /ColorListSet.json:
+    post:
+      tags: [color]
+      summary: Write one palette slot.
+      description: >-
+        Status 151 if out of range. The palette is SHARED: writing a slot
+        recolours every group pointing at it. Reserve a slot per group.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PaletteEntry' }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StatusResponse' }
+
+  /ColorWheelListGet.json:
+    post:
+      tags: [color]
+      summary: Colour wheels CW1-CW10.
+      description: >-
+        ListSize is 10. The per-entry structure is unknown — CWList was empty
+        on every controller observed.
+      requestBody: { $ref: '#/components/requestBodies/Empty' }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  Status: { $ref: '#/components/schemas/Status' }
+                  ListSize: { type: integer, const: 10 }
+                  CWList: { type: array, items: {} }
+
+  /FlashLights.json:
+    post:
+      tags: [commissioning]
+      summary: Enter or leave fixture-assignment mode.
+      description: >-
+        While active, fixtures are lit but GroupListGet does not reflect it, so
+        a poller reads stale values. ExtinguishAll exits the mode.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [OnOff]
+              properties:
+                OnOff: { type: integer, minimum: 0, maximum: 255 }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StatusResponse' }
+
+  /AssignLight.json:
+    post:
+      tags: [commissioning]
+      summary: Assign a fixture to a group by serial number.
+      description: >-
+        Serial numbers are learned by the LAM dongle over the phone's audio
+        port, an undocumented protocol. Nothing in this API can enumerate them.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [SerialNumber, GroupNumber]
+              properties:
+                SerialNumber: { type: integer }
+                GroupNumber: { $ref: '#/components/schemas/GroupNumber' }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StatusResponse' }
+
+  /GetSchedule.json:
+    post:
+      tags: [schedule]
+      summary: One schedule program.
+      description: >-
+        26 slots, Program 0..25; 26 and above answer Status 101, as does a
+        request omitting Program. The key is `Program` — not Schedule, Index or
+        ScheduleIndex, all of which answer 101.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProgramRequest' }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GetScheduleResponse' }
+
+  /GetScheduleList.json:
+    post:
+      tags: [schedule]
+      summary: Headers for every configured program, without their entries.
+      requestBody: { $ref: '#/components/requestBodies/Empty' }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  Status: { $ref: '#/components/schemas/Status' }
+                  ListSize: { type: integer }
+                  ScheduleList:
+                    type: array
+                    items: { $ref: '#/components/schemas/ProgramHeader' }
+
+  /GetTimeDate.json:
+    post:
+      tags: [schedule]
+      summary: The controller clock, DST state, UTC offset, and computed sunrise/sunset.
+      description: >-
+        There is no counterpart that SETS the clock: SetTimeDate, SetTime,
+        SetDate, SetClock, SetDateTime, SyncTime and SetTimeZone all answer
+        Status 1. The clock is set at the facepack.
+      requestBody: { $ref: '#/components/requestBodies/Empty' }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GetTimeDateResponse' }
+
+  /SetSchedule.json:
+    post:
+      tags: [schedule]
+      summary: Replace a schedule program. REQUEST SHAPE INFERRED.
+      description: >-
+        The method exists — an empty body answers Status 243, not 1 — but the
+        request shape below is inferred to mirror GetSchedule's response and
+        has NOT been confirmed against hardware. A wrong guess rewrites the
+        schedule that runs the installation. Confirm with a capture of the
+        official app before relying on it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetScheduleRequest' }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StatusResponse' }
+
+  /ClearSchedule.json:
+    post:
+      tags: [schedule]
+      summary: Empty a schedule program. REQUEST SHAPE INFERRED.
+      description: >-
+        The method exists — an empty body answers Status 244, a code that
+        appears in no published status list. The Program argument is inferred.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProgramRequest' }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StatusResponse' }
+
+components:
+  requestBodies:
+    Empty:
+      required: true
+      description: Parameterless methods still want a body; send `{}`.
+      content:
+        application/json:
+          schema: { type: object, additionalProperties: false }
+
+  schemas:
+    Status:
+      type: integer
+      format: uint16
+      description: >-
+        0 ok; 1 unknown method (also "unsupported on this firmware"); 101
+        unparseable request, also a missing required key; 102 invalid request;
+        151 colour value out of range; 201 precondition failed; 202 group name
+        in use; 205 group number in use; 241 item does not exist; 242 bad group
+        number; 243 theme index out of range, also SetSchedule's missing
+        Program; 244 undocumented, ClearSchedule's missing Program; 251 bad
+        theme index; 252 theme changes restricted.
+        MUST be uint16 — the community description types this uint8 and cannot
+        represent most of the range.
+
+    StatusResponse:
+      type: object
+      properties:
+        Status: { $ref: '#/components/schemas/Status' }
+        StatusStr:
+          type: string
+          description: Present on some firmware only.
+
+    GroupNumber:
+      type: integer
+      minimum: 1
+      maximum: 250
+      description: >-
+        A group's stable, addressable identity. NOT its position in GroupList,
+        which is presentational and changes under GroupListReorder.
+
+    ThemeIndex:
+      type: integer
+      minimum: 0
+      maximum: 39
+      description: 40 slots on Luxor 2, 26 on ZD/ZDC. Measure, do not assume.
+
+    Intensity:
+      type: integer
+      minimum: 0
+      maximum: 100
+      description: Percent. Zero is off.
+
+    ColorRef:
+      type: integer
+      format: uint16
+      minimum: 0
+      maximum: 65535
+      description: >-
+        An INDEX into the shared palette, not a colour. 0 none/monochrome;
+        1-250 palette slot; 251-260 colour wheels CW1-CW10; 65535 DMX-driven.
+        MUST be uint16 — 65535 does not fit the uint8 the community description
+        uses.
+
+    Name:
+      type: string
+      maxLength: 19
+      description: >-
+        Silently truncated at 19 characters by the controller. Names are a
+        de-facto unique key: delete and rename address members by name.
+
+    Group:
+      type: object
+      description: >-
+        Field spellings differ by generation. ZDC and Luxor 2 answer
+        Grp/Inten/Colr; ZD answers GroupNumber/Intensity/Color. Accept both on
+        read; always send the long form on write.
+      properties:
+        Name: { $ref: '#/components/schemas/Name' }
+        Grp: { $ref: '#/components/schemas/GroupNumber' }
+        Inten: { $ref: '#/components/schemas/Intensity' }
+        Colr: { $ref: '#/components/schemas/ColorRef' }
+        GroupNumber: { $ref: '#/components/schemas/GroupNumber' }
+        Intensity: { $ref: '#/components/schemas/Intensity' }
+        Color: { $ref: '#/components/schemas/ColorRef' }
+
+    GroupListResponse:
+      type: object
+      properties:
+        Status: { $ref: '#/components/schemas/Status' }
+        GroupList:
+          type: array
+          items: { $ref: '#/components/schemas/Group' }
+
+    GroupRecordRequest:
+      type: object
+      required: [Name, GroupNumber, Color]
+      description: >-
+        Used by GroupListAdd and GroupListEdit. The firmware's own diagnostic
+        page sends all three fields, including Color, for both.
+      properties:
+        Name: { $ref: '#/components/schemas/Name' }
+        GroupNumber: { $ref: '#/components/schemas/GroupNumber' }
+        Color: { $ref: '#/components/schemas/ColorRef' }
+
+    ByNameRequest:
+      type: object
+      required: [Name]
+      properties:
+        Name: { $ref: '#/components/schemas/Name' }
+
+    RenameRequest:
+      type: object
+      required: [OldName, NewName]
+      properties:
+        OldName: { $ref: '#/components/schemas/Name' }
+        NewName: { $ref: '#/components/schemas/Name' }
+
+    Theme:
+      type: object
+      properties:
+        Name: { $ref: '#/components/schemas/Name' }
+        ThemeIndex: { $ref: '#/components/schemas/ThemeIndex' }
+        OnOff:
+          type: integer
+          description: >-
+            The controller's notion of whether the theme is active. Unreliable;
+            infer activeness by matching live group levels instead.
+
+    ThemeListResponse:
+      type: object
+      properties:
+        Status: { $ref: '#/components/schemas/Status' }
+        Restricted:
+          type: integer
+          description: Non-zero means theme editing is locked in the setup menu.
+        ThemeList:
+          type: array
+          items: { $ref: '#/components/schemas/Theme' }
+
+    ThemeGroup:
+      type: object
+      description: >-
+        A theme's per-group record. Long field spellings even on Luxor 2 — the
+        theme methods never adopted the short ones. `Color` is absent on ZD.
+      required: [GroupNumber, Intensity]
+      properties:
+        GroupNumber: { $ref: '#/components/schemas/GroupNumber' }
+        Intensity: { $ref: '#/components/schemas/Intensity' }
+        Color: { $ref: '#/components/schemas/ColorRef' }
+
+    PaletteEntry:
+      type: object
+      required: [C, Hue, Sat]
+      properties:
+        C:
+          type: integer
+          minimum: 1
+          maximum: 250
+          description: Slot number.
+        Hue:
+          type: integer
+          minimum: 0
+          maximum: 359
+          description: Degrees. 360 is not a hue — paired with Sat 100 it is the empty-slot sentinel.
+        Sat:
+          type: integer
+          minimum: 0
+          maximum: 100
+
+    ControllerNameResponse:
+      type: object
+      properties:
+        Status: { $ref: '#/components/schemas/Status' }
+        Controller:
+          type: string
+          description: Device name, and the generation discriminator.
+        ConnType:
+          type: string
+          description: Absent on ZD.
+        RSSI:
+          type: integer
+          description: Meaningless on a wired link. Absent on ZD.
+
+    ProgramIndex:
+      type: integer
+      minimum: 0
+      maximum: 25
+      description: >-
+        26 slots. FX Luminaire's documentation describes only seven, A-G;
+        programs 0-6 are presumably those.
+
+    ProgramRequest:
+      type: object
+      required: [Program]
+      properties:
+        Program: { $ref: '#/components/schemas/ProgramIndex' }
+
+    DayMask:
+      type: array
+      minItems: 7
+      maxItems: 7
+      items: { type: integer, minimum: 0, maximum: 1 }
+      description: >-
+        Per-weekday enable flags. WHICH WEEKDAY INDEX 0 IS HAS NOT BEEN
+        DETERMINED; carry the mask through positionally and do not relabel it.
+
+    ScheduleEntry:
+      type: object
+      required: [Type, TimeOrOffset, GroupOrTheme, Number, Intensity]
+      properties:
+        Type:
+          type: integer
+          enum: [1, 2, 3]
+          description: 1 fixed time, 2 sunrise-relative, 3 sunset-relative.
+        TimeOrOffset:
+          type: string
+          description: >-
+            "HH:MM" for Type 1; "+HH:MM" or "-HH:MM" for Type 2 and 3. One
+            field, two forms, disambiguated by Type.
+        GroupOrTheme:
+          type: integer
+          enum: [0, 1]
+          description: 0 selects the group namespace, 1 the theme namespace.
+        Number:
+          type: integer
+          description: Member of that namespace. 255 with groups means every group.
+        Color: { $ref: '#/components/schemas/ColorRef' }
+        Intensity: { $ref: '#/components/schemas/Intensity' }
+
+    ProgramHeader:
+      type: object
+      properties:
+        ProgramIndex: { $ref: '#/components/schemas/ProgramIndex' }
+        StartDate:
+          type: string
+          description: Seasonal start bound; "none" when unset. No set value has been observed.
+        EndDate: { type: string }
+        Exclusive:
+          type: integer
+          description: Flag; semantics unconfirmed.
+        Days: { $ref: '#/components/schemas/DayMask' }
+
+    GetScheduleResponse:
+      type: object
+      properties:
+        Status: { $ref: '#/components/schemas/Status' }
+        Program: { $ref: '#/components/schemas/ProgramIndex' }
+        StartDate: { type: string }
+        EndDate: { type: string }
+        Exclusive: { type: integer }
+        Days: { $ref: '#/components/schemas/DayMask' }
+        Entries:
+          type: integer
+          description: The controller's own count of Schedule.
+        Schedule:
+          type: array
+          items: { $ref: '#/components/schemas/ScheduleEntry' }
+
+    SetScheduleRequest:
+      type: object
+      description: INFERRED from GetScheduleResponse. Not confirmed against hardware.
+      required: [Program, Schedule]
+      properties:
+        Program: { $ref: '#/components/schemas/ProgramIndex' }
+        StartDate: { type: string }
+        EndDate: { type: string }
+        Exclusive: { type: integer }
+        Days: { $ref: '#/components/schemas/DayMask' }
+        Entries: { type: integer }
+        Schedule:
+          type: array
+          items: { $ref: '#/components/schemas/ScheduleEntry' }
+
+    GetTimeDateResponse:
+      type: object
+      properties:
+        Status: { $ref: '#/components/schemas/Status' }
+        Date:
+          type: string
+          description: MM/DD/YYYY, controller-local.
+        Time:
+          type: string
+          description: HH:MM:SS, controller-local.
+        DST: { type: integer, description: 1 when daylight saving is in effect. }
+        Auto: { type: integer, description: 1 when the controller manages DST itself. }
+        UTCOffset:
+          type: number
+          description: Hours east of UTC; three decimals on the wire, so half-hour zones work.
+        Sunrise:
+          type: string
+          description: HH:MM, computed by the controller from its configured location.
+        Sunset: { type: string }
