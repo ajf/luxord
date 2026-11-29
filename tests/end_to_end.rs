@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use luxord::bridge::Dispatcher;
 use luxord::client::{Client, ClientConfig, Executor};
+use luxord::http::HttpClient;
 use luxord::mqtt::{
     AdminAction, ColorGroups, Command, DeviceInfo, Topics, discovery_messages, parse_command,
     state_messages,
@@ -38,7 +39,7 @@ async fn harness_with(sim: Simulator) -> Harness {
     let address = listener.local_addr().expect("addr").to_string();
     tokio::spawn(server::serve(listener, Arc::clone(&sim)));
 
-    let transport = TcpTransport::new(address.clone(), Duration::from_secs(3));
+    let transport = TcpTransport::new(address.clone(), Duration::from_secs(3)).expect("client");
     let (executor, client) = Executor::new(transport, ClientConfig::default());
     tokio::spawn(executor.run());
 
@@ -99,20 +100,50 @@ async fn reads_the_controller_over_real_http() {
 async fn a_get_of_a_json_path_404s_over_the_wire() {
     // The protocol is POST-only; this is the behaviour that proves it.
     let h = harness().await;
-    let response = luxord::http::post_json(
-        &h.address,
-        "/ControllerName.json",
-        "{}",
-        Duration::from_secs(3),
-    )
-    .await
-    .expect("post");
+    let client = HttpClient::new(Duration::from_secs(3)).expect("client");
+    let response = client
+        .post_json(&h.address, "/ControllerName.json", "{}")
+        .await
+        .expect("post");
     assert_eq!(response.code, 200);
 
     // And the same path with GET, via a raw request.
     let raw = raw_get(&h.address, "/ControllerName.json").await;
     assert!(raw.starts_with("HTTP/1.1 404"), "{raw}");
     assert!(raw.contains("File not found"), "{raw}");
+}
+
+#[tokio::test]
+async fn the_http_client_reads_a_body_delimited_only_by_connection_close() {
+    // The claim in src/http.rs: the controller sends no Content-Length and no
+    // Transfer-Encoding, and reqwest reads that correctly. Asserted here rather
+    // than argued in a comment, because it is the premise behind using a client
+    // crate at all.
+    let h = harness().await;
+
+    let raw = raw_post(&h.address, "/ControllerName.json", "{}").await;
+    let headers = raw
+        .split("\r\n\r\n")
+        .next()
+        .unwrap_or_default()
+        .to_lowercase();
+    assert!(!headers.contains("content-length"), "{raw}");
+    assert!(!headers.contains("transfer-encoding"), "{raw}");
+
+    // The same request through reqwest: the whole body arrives intact.
+    let client = HttpClient::new(Duration::from_secs(3)).expect("client");
+    let response = client
+        .post_json(&h.address, "/ControllerName.json", "{}")
+        .await
+        .expect("post");
+    assert_eq!(response.code, 200);
+    assert!(response.body.trim().starts_with('{'), "{}", response.body);
+    assert!(response.body.trim().ends_with('}'), "{}", response.body);
+    assert!(
+        response.body.contains("lxtwo-670908805"),
+        "{}",
+        response.body
+    );
 }
 
 #[tokio::test]
@@ -135,32 +166,21 @@ async fn responses_carry_no_content_length() {
 #[tokio::test]
 async fn suffix_dispatch_survives_the_round_trip() {
     let h = harness().await;
-    let direct = luxord::http::post_json(
-        &h.address,
-        "/ControllerName.json",
-        "{}",
-        Duration::from_secs(3),
-    )
-    .await
-    .expect("direct");
-    let prefixed = luxord::http::post_json(
-        &h.address,
-        "/WhateverControllerName.json",
-        "{}",
-        Duration::from_secs(3),
-    )
-    .await
-    .expect("prefixed");
+    let client = HttpClient::new(Duration::from_secs(3)).expect("client");
+    let direct = client
+        .post_json(&h.address, "/ControllerName.json", "{}")
+        .await
+        .expect("direct");
+    let prefixed = client
+        .post_json(&h.address, "/WhateverControllerName.json", "{}")
+        .await
+        .expect("prefixed");
     assert_eq!(direct.body, prefixed.body);
 
-    let typo = luxord::http::post_json(
-        &h.address,
-        "/ControllerNameX.json",
-        "{}",
-        Duration::from_secs(3),
-    )
-    .await
-    .expect("typo");
+    let typo = client
+        .post_json(&h.address, "/ControllerNameX.json", "{}")
+        .await
+        .expect("typo");
     assert!(typo.body.contains(r#""Status":1"#), "{}", typo.body);
 }
 
@@ -324,7 +344,7 @@ async fn an_unreachable_controller_is_reported_not_fatal() {
     let address = listener.local_addr().expect("addr").to_string();
     drop(listener);
 
-    let transport = TcpTransport::new(address, Duration::from_millis(200));
+    let transport = TcpTransport::new(address, Duration::from_millis(200)).expect("client");
     let (executor, client) = Executor::new(transport, ClientConfig::default());
     tokio::spawn(executor.run());
     let (poller, snapshots) = Poller::new(client.clone(), PollConfig::default());

@@ -22,11 +22,10 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # neighbour on the trusted pod subnet and speaks plaintext 1883.
 rumqttc = { version = "0.24", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+reqwest = { version = "0.12", default-features = false }
 
-# No HTTP client crate. The controller needs one POST to a fixed address with
-# a JSON body, which is ~80 lines over a TcpStream (src/http.rs). Adding
-# reqwest, even with default-features off, measures at +33 crates here —
-# mostly the ICU/Unicode stack via url -> idna.
+# Standard HTTP client. default-features off: there is no TLS anywhere in this
+# protocol, so no TLS backend is compiled in.
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util", "test-util"] }

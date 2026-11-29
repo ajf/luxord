@@ -31,7 +31,8 @@ async fn main() -> Result<()> {
     let target = config.controller_target();
     tracing::info!(controller = %target, "starting");
 
-    let transport = TcpTransport::new(target.clone(), config.request_timeout());
+    let transport = TcpTransport::new(target.clone(), config.request_timeout())
+        .context("building the controller HTTP client")?;
     let (executor, client) = Executor::new(transport, config.client_config());
     tokio::spawn(executor.run());
 

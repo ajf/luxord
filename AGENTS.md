@@ -77,13 +77,14 @@ nix shell nixpkgs#cargo nixpkgs#rustc nixpkgs#gcc nixpkgs#clippy nixpkgs#rustfmt
   convention finds only half the API.
 - **The delete method is spelled `GroupListtDelete`**, with two Ts, in the
   firmware. Don't "fix" it.
-- **Responses have no `Content-Length`.** The body ends at connection close, so
-  the parser in `http.rs` reads to EOF. This is a valid HTTP/1.1 message and
-  mainstream clients handle it fine — it is not, despite an earlier comment
-  claiming so, the reason `http.rs` exists. That reason is dependency weight:
-  reqwest measures at +33 crates here even with TLS off. If you ever do swap in
-  a crate, that trade is the thing to re-measure, not whether it copes with a
-  missing length.
+- **Responses have no `Content-Length`.** The body ends at connection close.
+  This is ordinary HTTP/1.1 (RFC 9112 §6.3) and `reqwest` handles it; there is
+  an end-to-end test asserting exactly that, because it is the premise behind
+  using a client crate at all — keep it. The consequence worth remembering is
+  that a truncated body is indistinguishable from a complete one by framing, so
+  a mid-response Wi-Fi drop appears as a body-decode error, not a timeout.
+  `TransportError::is_transient` covers it; if you add error variants, keep that
+  classification honest or reads will stop retrying.
 - **Fixture commands inside 1 s are silently dropped** with a `Status:0`
   success. The executor delays them; never "optimise" that away.
 - **`GroupListEdit` is a full-record upsert.** Read the group before writing or

@@ -1,262 +1,151 @@
-//! A minimal HTTP/1.1 POST client for the controller (protocol §1).
+//! HTTP client for the controller (protocol §1).
 //!
-//! The entire surface used against the controller is: one POST, to a fixed
-//! address, with a JSON body, reading a body back. No TLS, no redirects, no
-//! cookies, no auth, no keep-alive, no chunked encoding.
+//! A thin wrapper over `reqwest`. The protocol needs very little of it — one
+//! POST, a fixed path, a JSON body, read a body back — but two of its defaults
+//! are wrong for this device and are overridden here:
 //!
-//! **Why this is hand-written.** Measured against this crate's actual
-//! dependency graph, adding `reqwest` (with `default-features = false`, so no
-//! TLS backend) pulls in **33 further crates** — most of them the ICU/Unicode
-//! normalisation stack, reached through `url` -> `idna`. That is a lot of
-//! machinery to send a fixed ASCII path to a LAN address, and the repo's
-//! dependency rule (design §9) says to write the small thing instead.
+//! - **Connection pooling is disabled.** The controller answers with
+//!   `Connection: close` and means it, and it services exactly one request at
+//!   a time. A pooled idle connection is one it has already hung up on.
+//! - **No TLS backend is compiled in** (`default-features = false` in
+//!   `Cargo.toml`). There is no TLS anywhere in this protocol.
 //!
-//! **What is *not* the reason**, despite what an earlier version of this
-//! comment claimed: the controller's missing `Content-Length` is not something
-//! HTTP clients struggle with. A response with `Connection: close` and neither
-//! `Content-Length` nor `Transfer-Encoding` is a valid HTTP/1.1 message whose
-//! body is terminated by the close (RFC 9112 §6.3), and `curl`, hyper and
-//! reqwest all handle it correctly. It shapes the *parser* below — read to
-//! EOF, do not require a length — but it is not an argument against using a
-//! crate.
-//!
-//! Note that hyper is in the dependency graph regardless, pulled in by `axum`
-//! for the metrics listener; this module is not avoiding it.
-//!
-//! `Content-Length` is still honoured on responses if some firmware starts
-//! sending one; the default path is read-to-EOF.
+//! On the controller's missing `Content-Length`: responses carry neither a
+//! length nor `Transfer-Encoding`, so the body is terminated by the connection
+//! close. That is a valid HTTP/1.1 framing (RFC 9112 §6.3) and reqwest reads it
+//! correctly — `tests/end_to_end.rs` asserts exactly that, against a simulated
+//! controller that reproduces the real header block byte for byte. Keep that
+//! test: it is the only thing standing between this module and a future change
+//! that assumes a length is present.
 
 use std::time::Duration;
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
-
-/// Cap on a response body. The largest real response is a 250-entry palette at
-/// roughly 8 KB; this is three orders of magnitude of headroom and exists only
-/// so a confused peer cannot exhaust memory.
-const MAX_RESPONSE_BYTES: usize = 1 << 20;
-
 #[derive(Debug, thiserror::Error)]
 pub enum HttpError {
+    #[error("building the HTTP client: {0}")]
+    Build(#[source] reqwest::Error),
+    #[error("no response within {}ms", timeout.as_millis())]
+    Timeout { timeout: Duration },
     #[error("connecting to {target}: {source}")]
     Connect {
         target: String,
         #[source]
-        source: std::io::Error,
+        source: reqwest::Error,
     },
-    #[error("resolving {target}: {source}")]
-    Resolve {
-        target: String,
+    #[error("requesting {path}: {source}")]
+    Request {
+        path: String,
         #[source]
-        source: std::io::Error,
+        source: reqwest::Error,
     },
-    #[error("{target} did not resolve to any address")]
-    NoAddress { target: String },
-    #[error("writing request: {0}")]
-    Write(#[source] std::io::Error),
-    #[error("reading response: {0}")]
-    Read(#[source] std::io::Error),
-    #[error("no response within {}ms", timeout.as_millis())]
-    Timeout { timeout: Duration },
-    #[error("response headers absent or malformed")]
-    MalformedResponse,
-    #[error("response exceeded {MAX_RESPONSE_BYTES} bytes")]
-    ResponseTooLarge,
-    #[error("HTTP {code}")]
-    HttpStatus { code: u16 },
+    #[error("reading the response body for {path}: {source}")]
+    Body {
+        path: String,
+        #[source]
+        source: reqwest::Error,
+    },
 }
 
-/// A decoded response: the status line's code plus the body.
+/// A decoded response: the status code plus the body.
+///
+/// The controller answers HTTP 200 for application errors too, so the body is
+/// the only success signal — see [`crate::status`].
 #[derive(Debug, Clone)]
 pub struct Response {
     pub code: u16,
     pub body: String,
 }
 
-/// POST `body` to `path` on `target` (`host:port`), with a total deadline.
-///
-/// The deadline covers connect, write and read together: a controller that
-/// accepts the connection and then stalls must not hang the caller past the
-/// timeout.
-pub async fn post_json(
-    target: &str,
-    path: &str,
-    body: &str,
+/// An HTTP client configured for a Luxor controller.
+#[derive(Debug, Clone)]
+pub struct HttpClient {
+    client: reqwest::Client,
     timeout: Duration,
-) -> Result<Response, HttpError> {
-    tokio::time::timeout(timeout, exchange(target, path, body))
-        .await
-        .map_err(|_| HttpError::Timeout { timeout })?
 }
 
-async fn exchange(target: &str, path: &str, body: &str) -> Result<Response, HttpError> {
-    let addr = tokio::net::lookup_host(target)
-        .await
-        .map_err(|source| HttpError::Resolve {
-            target: target.to_string(),
-            source,
-        })?
-        .next()
-        .ok_or_else(|| HttpError::NoAddress {
-            target: target.to_string(),
-        })?;
-
-    let mut stream = TcpStream::connect(addr)
-        .await
-        .map_err(|source| HttpError::Connect {
-            target: target.to_string(),
-            source,
-        })?;
-
-    // Nagle would add up to 40 ms to a request this small, and the controller
-    // serialises requests anyway, so latency is the only thing to optimise.
-    let _ = stream.set_nodelay(true);
-
-    // `Content-Type` is sent for politeness and interoperability with the
-    // simulator; the real controller ignores it entirely (protocol §1).
-    let request = format!(
-        "POST {path} HTTP/1.1\r\n\
-         Host: {host}\r\n\
-         Content-Type: application/json\r\n\
-         Content-Length: {len}\r\n\
-         Connection: close\r\n\
-         \r\n\
-         {body}",
-        host = target,
-        len = body.len(),
-    );
-
-    stream
-        .write_all(request.as_bytes())
-        .await
-        .map_err(HttpError::Write)?;
-    stream.flush().await.map_err(HttpError::Write)?;
-
-    let raw = read_response(&mut stream).await?;
-    parse_response(&raw)
-}
-
-async fn read_response(stream: &mut TcpStream) -> Result<Vec<u8>, HttpError> {
-    let mut buf = Vec::with_capacity(4096);
-    let mut chunk = [0u8; 4096];
-
-    loop {
-        let read = stream.read(&mut chunk).await.map_err(HttpError::Read)?;
-        if read == 0 {
-            break; // Connection closed: this is the normal body terminator.
-        }
-        if buf.len() + read > MAX_RESPONSE_BYTES {
-            return Err(HttpError::ResponseTooLarge);
-        }
-        buf.extend_from_slice(&chunk[..read]);
-
-        // If the peer did send a Content-Length, stop as soon as the body is
-        // complete rather than waiting for a close that may never come.
-        if let Some((headers_len, Some(content_length))) = headers_complete(&buf)
-            && buf.len() >= headers_len + content_length
-        {
-            buf.truncate(headers_len + content_length);
-            break;
-        }
+impl HttpClient {
+    pub fn new(timeout: Duration) -> Result<Self, HttpError> {
+        let client = reqwest::Client::builder()
+            .timeout(timeout)
+            // One connection per request: the controller closes every
+            // connection, so a pool only ever holds sockets it has hung up on.
+            .pool_max_idle_per_host(0)
+            // Nagle would add up to 40ms to requests this small.
+            .tcp_nodelay(true)
+            .build()
+            .map_err(HttpError::Build)?;
+        Ok(Self { client, timeout })
     }
 
-    Ok(buf)
-}
+    /// POST `body` to `path` on `target` (`host:port`).
+    pub async fn post_json(
+        &self,
+        target: &str,
+        path: &str,
+        body: &str,
+    ) -> Result<Response, HttpError> {
+        // `Content-Type` is sent for politeness and for the simulator; the real
+        // controller ignores the header entirely (protocol §5).
+        let response = self
+            .client
+            .post(format!("http://{target}{path}"))
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(body.to_string())
+            .send()
+            .await
+            .map_err(|source| self.classify(target, path, source))?;
 
-/// If the header block is complete, returns its byte length (including the
-/// blank line) and the `Content-Length` value if one was advertised.
-fn headers_complete(buf: &[u8]) -> Option<(usize, Option<usize>)> {
-    let end = find_subslice(buf, b"\r\n\r\n").map(|i| i + 4)?;
-    let headers = std::str::from_utf8(&buf[..end]).ok()?;
-    let content_length = headers
-        .lines()
-        .filter_map(|line| line.split_once(':'))
-        .find(|(name, _)| name.trim().eq_ignore_ascii_case("content-length"))
-        .and_then(|(_, value)| value.trim().parse::<usize>().ok());
-    Some((end, content_length))
-}
-
-fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    if needle.is_empty() || haystack.len() < needle.len() {
-        return None;
+        let code = response.status().as_u16();
+        let body = response.text().await.map_err(|source| HttpError::Body {
+            path: path.to_string(),
+            source,
+        })?;
+        Ok(Response { code, body })
     }
-    haystack.windows(needle.len()).position(|w| w == needle)
-}
 
-fn parse_response(raw: &[u8]) -> Result<Response, HttpError> {
-    let split = find_subslice(raw, b"\r\n\r\n").ok_or(HttpError::MalformedResponse)?;
-    let headers = std::str::from_utf8(&raw[..split]).map_err(|_| HttpError::MalformedResponse)?;
-    let code = headers
-        .lines()
-        .next()
-        .and_then(|line| line.split_whitespace().nth(1))
-        .and_then(|code| code.parse::<u16>().ok())
-        .ok_or(HttpError::MalformedResponse)?;
-
-    // The body is JSON, but a 404 for an unknown path is plain text, so decode
-    // lossily and let the caller decide what the bytes mean.
-    let body = String::from_utf8_lossy(&raw[split + 4..]).into_owned();
-    Ok(Response { code, body })
+    /// Map a reqwest error onto something the retry logic can reason about.
+    /// A timeout and a refused connection are both routine for a Wi-Fi
+    /// controller in power-save; a malformed request is not.
+    fn classify(&self, target: &str, path: &str, source: reqwest::Error) -> HttpError {
+        if source.is_timeout() {
+            return HttpError::Timeout {
+                timeout: self.timeout,
+            };
+        }
+        if source.is_connect() {
+            return HttpError::Connect {
+                target: target.to_string(),
+                source,
+            };
+        }
+        HttpError::Request {
+            path: path.to_string(),
+            source,
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const LIVE_RESPONSE: &[u8] = b"HTTP/1.1 200 OK\r\n\
-        Connection: close\r\n\
-        Content-Type: application/json\r\n\
-        Cache-Control: no-cache\r\n\
-        \r\n\
-        { \"Status\":0, \"Controller\":\"lxtwo-1\", \"ConnType\":\"WiFi\", \"RSSI\":53 }";
-
     #[test]
-    fn parses_a_verbatim_controller_response() {
-        // Exactly what the controller sends: four headers, no Content-Length,
-        // no Server, no Date.
-        let resp = parse_response(LIVE_RESPONSE).unwrap();
-        assert_eq!(resp.code, 200);
-        assert!(resp.body.starts_with("{ \"Status\":0"));
-        assert!(resp.body.ends_with('}'));
+    fn a_client_builds_with_pooling_off() {
+        assert!(HttpClient::new(Duration::from_secs(3)).is_ok());
     }
 
-    #[test]
-    fn reports_no_content_length_in_the_live_header_block() {
-        let (len, content_length) = headers_complete(LIVE_RESPONSE).unwrap();
-        assert!(len > 0);
-        assert_eq!(
-            content_length, None,
-            "controller must not advertise a length"
+    #[tokio::test]
+    async fn an_unreachable_controller_reports_a_connect_error() {
+        // Port 1 on loopback: nothing listens there and the refusal is
+        // immediate, so this does not depend on the timeout firing.
+        let client = HttpClient::new(Duration::from_millis(500)).unwrap();
+        let error = client
+            .post_json("127.0.0.1:1", "/ControllerName.json", "{}")
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(error, HttpError::Connect { .. }),
+            "expected a connect error, got {error:?}"
         );
-    }
-
-    #[test]
-    fn honours_content_length_when_present() {
-        let raw = b"HTTP/1.1 200 OK\r\nContent-Length: 13\r\n\r\n{\"Status\":0}\r\n";
-        let (headers_len, content_length) = headers_complete(raw).unwrap();
-        assert_eq!(content_length, Some(13));
-        assert_eq!(&raw[headers_len..headers_len + 13], b"{\"Status\":0}\r");
-    }
-
-    #[test]
-    fn parses_the_404_for_a_get() {
-        let raw = b"HTTP/1.1 404 Not Found\r\nContent-Type: text/html\r\n\r\n404: File not found";
-        let resp = parse_response(raw).unwrap();
-        assert_eq!(resp.code, 404);
-        assert!(resp.body.contains("File not found"));
-    }
-
-    #[test]
-    fn rejects_a_truncated_header_block() {
-        assert!(parse_response(b"HTTP/1.1 200 OK\r\nConnection: close\r\n").is_err());
-        assert!(headers_complete(b"HTTP/1.1 200 OK\r\n").is_none());
-    }
-
-    #[test]
-    fn finds_subslices_at_the_edges() {
-        assert_eq!(find_subslice(b"abc\r\n\r\n", b"\r\n\r\n"), Some(3));
-        assert_eq!(find_subslice(b"\r\n\r\n", b"\r\n\r\n"), Some(0));
-        assert_eq!(find_subslice(b"abc", b"\r\n\r\n"), None);
-        assert_eq!(find_subslice(b"", b"x"), None);
     }
 }

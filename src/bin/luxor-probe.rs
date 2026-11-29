@@ -28,7 +28,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use luxord::http;
+use luxord::http::HttpClient;
 use luxord::status::Status;
 
 /// Candidate method names, read-only by construction.
@@ -324,11 +324,19 @@ async fn main() {
         safe.len()
     );
 
+    let client = match HttpClient::new(args.timeout) {
+        Ok(client) => client,
+        Err(error) => {
+            eprintln!("cannot build an HTTP client: {error}");
+            std::process::exit(1);
+        }
+    };
+
     let mut results: BTreeMap<String, Outcome> = BTreeMap::new();
     let mut probes = 0u32;
 
     for name in &safe {
-        let outcome = probe(&args, name, &mut probes).await;
+        let outcome = probe(&args, &client, name, &mut probes).await;
         if !args.json {
             match &outcome {
                 Outcome::Supported { status, body } => {
@@ -437,8 +445,8 @@ async fn main() {
     }
 }
 
-async fn probe(args: &Args, name: &str, probes: &mut u32) -> Outcome {
-    let (status, body) = match request(args, name, probes).await {
+async fn probe(args: &Args, client: &HttpClient, name: &str, probes: &mut u32) -> Outcome {
+    let (status, body) = match request(args, client, name, probes).await {
         Ok(pair) => pair,
         Err(error) => return Outcome::Failed { error },
     };
@@ -455,7 +463,7 @@ async fn probe(args: &Args, name: &str, probes: &mut u32) -> Outcome {
         if suffix.chars().count() < MIN_SUFFIX_LEN {
             break;
         }
-        match request(args, &suffix, probes).await {
+        match request(args, client, &suffix, probes).await {
             Ok((suffix_status, _)) if !suffix_status.is_unsupported() => {
                 return Outcome::Collision { aliases: suffix };
             }
@@ -473,10 +481,16 @@ async fn probe(args: &Args, name: &str, probes: &mut u32) -> Outcome {
     Outcome::Supported { status, body }
 }
 
-async fn request(args: &Args, name: &str, probes: &mut u32) -> Result<(Status, String), String> {
+async fn request(
+    args: &Args,
+    client: &HttpClient,
+    name: &str,
+    probes: &mut u32,
+) -> Result<(Status, String), String> {
     *probes += 1;
     let path = format!("/{name}.json");
-    let response = http::post_json(&args.controller, &path, "{}", args.timeout)
+    let response = client
+        .post_json(&args.controller, &path, "{}")
         .await
         .map_err(|error| error.to_string())?;
     if response.code != 200 {

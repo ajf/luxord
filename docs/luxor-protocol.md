@@ -51,10 +51,13 @@ A client must therefore read until EOF, and must not reuse the socket: the
 header says `Connection: close` and the controller means it.
 
 A client must therefore not require a length. This is a legal HTTP/1.1
-message, not a quirk — `curl`, hyper and reqwest all read it correctly — so it
-is a constraint on how you parse the response, not a reason to avoid a client
-library. (`luxord` does hand-write its client, but for dependency reasons of
-its own; see `src/http.rs`.)
+message, not a quirk — `curl`, hyper and reqwest all read it correctly.
+
+It does have one practical consequence. With no length, a complete body and a
+truncated one are indistinguishable at the framing layer, so a controller that
+drops out mid-response (routine for a Wi-Fi unit in power-save) produces a
+body-decode error rather than a timeout. Observed in practice at roughly one
+request in 200. Classify it as transient and retry reads.
 
 ### 1.2 Method dispatch is by SUFFIX — not documented anywhere else
 
@@ -191,6 +194,15 @@ client accepts both on read and always sends the long form.
 Three distinct identities, routinely confused:
 
 - **Group number** — the stable, addressable identity. Key on this.
+
+  A fixture must have been **assigned** to a group before any group-addressed
+  command reaches it, and assignment happens with the LAM dongle (§1.5), not
+  over HTTP. An unassigned fixture is invisible to `IlluminateGroup` while
+  still responding to the broadcasts (`IlluminateAll`, `ExtinguishAll`) and to
+  schedule entries aimed at `Number: 255` — all verified on hardware. The
+  group list can therefore describe groups that address nothing, and the API
+  gives no way to tell: `GroupListGet` reports the group and every command
+  against it answers `Status:0`.
 - **List position** — the index of the entry in `GroupList`. Purely presentational,
   mutated by `GroupListReorder`. **Never** use it as an identity.
 - **Group name** — a de-facto unique key: `GroupListtDelete` and `GroupListRename`
@@ -395,9 +407,22 @@ zero; non-zero applies the intensities stored in the theme.
 > and `OnOff` as an int. The controller accepts a numeric `ThemeIndex` too
 > **[live]**.
 
-#### `POST /IlluminateAll.json` **[community]**
+#### `POST /IlluminateAll.json` **[live]**
 `{}` → `Status`. **Illuminates everything to 75 %, not 100 %.** Do not present
 this as "all on, full brightness".
+
+It also **clears the colour assignment**: every group's `Colr` is reset to `0`
+**[live]**. Observed directly — a group sitting at `Colr:5` read back as
+`Colr:0` immediately after an `IlluminateAll`, with no other command in
+between. Contrast `ExtinguishAll`, which zeroes intensity but *preserves*
+`Colr`. So this is not a general side effect of the broadcast commands, and a
+client that uses `IlluminateAll` as "all on" will silently discard the
+installation's colour state.
+
+Note also that this is a true **broadcast**: it reaches fixtures that are not
+assigned to any group, which group-addressed commands do not (§3.1). On an
+unprogrammed system `IlluminateAll` and `ExtinguishAll` may be the *only*
+commands that do anything at all.
 
 #### `POST /ExtinguishAll.json` **[community]**
 `{}` → `Status`. Sets all groups to 0, toggles all themes off, and exits

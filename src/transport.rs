@@ -11,7 +11,7 @@ use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::http::{self, HttpError};
+use crate::http::{HttpClient, HttpError};
 
 #[derive(Debug, thiserror::Error)]
 pub enum TransportError {
@@ -32,10 +32,7 @@ impl TransportError {
         matches!(
             self,
             Self::Http(
-                HttpError::Timeout { .. }
-                    | HttpError::Connect { .. }
-                    | HttpError::Read(_)
-                    | HttpError::Write(_)
+                HttpError::Timeout { .. } | HttpError::Connect { .. } | HttpError::Body { .. }
             ) | Self::Simulated(_)
         )
     }
@@ -59,15 +56,15 @@ pub struct TcpTransport {
     /// `host:port`. Never a compile-time default: the address is site data and
     /// lives in configuration.
     target: String,
-    timeout: Duration,
+    client: HttpClient,
 }
 
 impl TcpTransport {
-    pub fn new(target: impl Into<String>, timeout: Duration) -> Self {
-        Self {
+    pub fn new(target: impl Into<String>, timeout: Duration) -> Result<Self, HttpError> {
+        Ok(Self {
             target: target.into(),
-            timeout,
-        }
+            client: HttpClient::new(timeout)?,
+        })
     }
 
     pub fn target(&self) -> &str {
@@ -77,7 +74,7 @@ impl TcpTransport {
 
 impl LuxorTransport for TcpTransport {
     async fn request(&mut self, path: &str, body: &str) -> Result<String, TransportError> {
-        let response = http::post_json(&self.target, path, body, self.timeout).await?;
+        let response = self.client.post_json(&self.target, path, body).await?;
         if response.code != 200 {
             return Err(TransportError::HttpStatus {
                 code: response.code,

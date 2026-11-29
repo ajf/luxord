@@ -11,7 +11,8 @@
 //! - method dispatch by path **suffix** (protocol §1.2);
 //! - fixture commands inside the 1 s window are **silently dropped** while
 //!   still answering `Status:0` (§1.3);
-//! - `IlluminateAll` means 75 %, not 100 % (§4.4);
+//! - `IlluminateAll` means 75 %, not 100 %, and silently clears every group's
+//!   colour assignment (§4.4);
 //! - `FlashLights` lights fixtures **without** `GroupListGet` reflecting it
 //!   (§4.6);
 //! - `ThemeGet` answers `Status:0` for an empty-but-existing slot and
@@ -409,6 +410,10 @@ impl Simulator {
             "IlluminateAll" => {
                 for group in &mut self.groups {
                     group.intensity = 75;
+                    // Observed on hardware: this clears the colour assignment
+                    // as well. ExtinguishAll does not, so it is specific to
+                    // this method rather than a broadcast side effect.
+                    group.color = 0;
                 }
                 status_only(0)
             }
@@ -1392,6 +1397,26 @@ mod tests {
         sim.handle("/IlluminateAll.json", "{}");
         assert_eq!(sim.group_intensity(1), Some(75));
         assert_eq!(sim.group_intensity(2), Some(75));
+    }
+
+    #[test]
+    fn illuminate_all_also_discards_the_colour_assignment() {
+        // Found the hard way: a group set to a colour read back as colourless
+        // straight after an IlluminateAll, with nothing else in between.
+        let mut sim = Simulator::new().with_groups(&[("a", 1, 100, 5), ("b", 2, 100, 7)]);
+        sim.handle("/IlluminateAll.json", "{}");
+        assert_eq!(sim.group_color(1), Some(0));
+        assert_eq!(sim.group_color(2), Some(0));
+    }
+
+    #[test]
+    fn extinguish_all_preserves_the_colour_assignment() {
+        // The contrast that makes the above specific to IlluminateAll rather
+        // than a property of the broadcast commands in general.
+        let mut sim = Simulator::new().with_groups(&[("a", 1, 100, 5)]);
+        sim.handle("/ExtinguishAll.json", "{}");
+        assert_eq!(sim.group_intensity(1), Some(0));
+        assert_eq!(sim.group_color(1), Some(5));
     }
 
     #[test]
