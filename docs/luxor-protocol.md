@@ -50,10 +50,11 @@ encoding.** The body is delimited only by the server closing the connection.
 A client must therefore read until EOF, and must not reuse the socket: the
 header says `Connection: close` and the controller means it.
 
-This is why `luxord` implements its own HTTP client over a `TcpStream` rather
-than taking an HTTP-client crate — there is no TLS, no redirect, no keep-alive
-and no chunking to handle, and several off-the-shelf clients are unhappy with a
-bodiless-length response.
+A client must therefore not require a length. This is a legal HTTP/1.1
+message, not a quirk — `curl`, hyper and reqwest all read it correctly — so it
+is a constraint on how you parse the response, not a reason to avoid a client
+library. (`luxord` does hand-write its client, but for dependency reasons of
+its own; see `src/http.rs`.)
 
 ### 1.2 Method dispatch is by SUFFIX — not documented anywhere else
 

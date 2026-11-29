@@ -51,8 +51,9 @@ controller's state to Prometheus.
 The ones that shaped the code:
 
 - **POST-only, no auth, no TLS**, and responses carry **no `Content-Length`** —
-  the body ends when the connection closes. Hence a hand-written HTTP client
-  (§4) rather than a client crate.
+  the body ends when the connection closes, so the client reads to EOF. (That
+  is a legal HTTP/1.1 framing, not a reason to avoid a client crate; the
+  hand-written client in §9 is a dependency-weight decision.)
 - **Method dispatch is by path suffix.** `XXThemeGet.json` executes `ThemeGet`.
 - **The delete method is misspelled `GroupListtDelete`** in the firmware.
 - **Fixture commands must be ≥1 s apart** or they are silently dropped with a
@@ -217,9 +218,16 @@ TOML at `/etc/luxord/config.toml` (`LUXORD_CONFIG` overrides). See
   cannot show.
 - **Minimal dependencies.** `tokio`, `axum`, `serde`/`serde_json`, `toml`,
   `thiserror`, `anyhow`, `tracing`, `rumqttc` (TLS off — the broker is a pod
-  neighbour), `chrono` (clock only). The HTTP client and the Prometheus
-  renderer are written here rather than taken from crates, for the reasons in
-  §4 and §6.
+  neighbour), `chrono` (clock only). 83 crates in the graph, none of them a TLS
+  or crypto implementation.
+
+  The HTTP client and the Prometheus renderer are hand-written. Both are small
+  and the alternatives are not: `reqwest` with `default-features = false`
+  measures at **+33 crates** against this graph, mostly the ICU/Unicode stack
+  via `url` -> `idna`, to send a fixed ASCII path to a LAN address. This is a
+  judgement call rather than a necessity — hyper is already present via `axum`,
+  and it would have worked — so if the client ever needs to grow (TLS, a second
+  device, redirects) that trade should be re-measured rather than defended.
 - Repo free of environment specifics: no addresses, hostnames, tokens or key
   paths in code or docs.
 

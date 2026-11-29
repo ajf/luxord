@@ -1,17 +1,30 @@
 //! A minimal HTTP/1.1 POST client for the controller (protocol §1).
 //!
-//! Hand-written rather than taken from a crate, because the controller needs
-//! almost none of what an HTTP client provides and one thing most of them
-//! dislike:
+//! The entire surface used against the controller is: one POST, to a fixed
+//! address, with a JSON body, reading a body back. No TLS, no redirects, no
+//! cookies, no auth, no keep-alive, no chunked encoding.
 //!
-//! - no TLS, ever;
-//! - no redirects, no cookies, no auth, no keep-alive;
-//! - **no `Content-Length` and no chunked encoding on responses** — the body is
-//!   delimited by connection close.
+//! **Why this is hand-written.** Measured against this crate's actual
+//! dependency graph, adding `reqwest` (with `default-features = false`, so no
+//! TLS backend) pulls in **33 further crates** — most of them the ICU/Unicode
+//! normalisation stack, reached through `url` -> `idna`. That is a lot of
+//! machinery to send a fixed ASCII path to a LAN address, and the repo's
+//! dependency rule (design §9) says to write the small thing instead.
 //!
-//! That last point is the reason this module exists. We still honour
-//! `Content-Length` if some firmware starts sending it, but the default path is
-//! read-to-EOF.
+//! **What is *not* the reason**, despite what an earlier version of this
+//! comment claimed: the controller's missing `Content-Length` is not something
+//! HTTP clients struggle with. A response with `Connection: close` and neither
+//! `Content-Length` nor `Transfer-Encoding` is a valid HTTP/1.1 message whose
+//! body is terminated by the close (RFC 9112 §6.3), and `curl`, hyper and
+//! reqwest all handle it correctly. It shapes the *parser* below — read to
+//! EOF, do not require a length — but it is not an argument against using a
+//! crate.
+//!
+//! Note that hyper is in the dependency graph regardless, pulled in by `axum`
+//! for the metrics listener; this module is not avoiding it.
+//!
+//! `Content-Length` is still honoured on responses if some firmware starts
+//! sending one; the default path is read-to-EOF.
 
 use std::time::Duration;
 

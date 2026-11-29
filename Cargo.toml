@@ -23,10 +23,10 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 rumqttc = { version = "0.24", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
-# No HTTP client crate. The controller speaks HTTP/1.1 with no TLS, no
-# redirects, no chunked encoding and no Content-Length (body runs to EOF,
-# protocol "Transport"), so the whole client is ~80 lines over a TcpStream.
-# Pulling reqwest/hyper in for that would add a TLS stack we never use.
+# No HTTP client crate. The controller needs one POST to a fixed address with
+# a JSON body, which is ~80 lines over a TcpStream (src/http.rs). Adding
+# reqwest, even with default-features off, measures at +33 crates here —
+# mostly the ICU/Unicode stack via url -> idna.
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util", "test-util"] }
