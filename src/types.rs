@@ -491,9 +491,14 @@ mod tests {
 
     #[test]
     fn names_truncate_the_way_the_controller_does() {
+        // 19 as a literal, deliberately. The limit is the controller's, not
+        // ours to choose: asserting against Name::MAX_LEN would keep passing
+        // if the constant drifted, while the hardware carried on truncating at
+        // 19 and local state silently diverged from it.
+        assert_eq!(Name::MAX_LEN, 19);
         let long = "a-very-long-group-name-indeed";
         let name = Name::new(long).unwrap();
-        assert_eq!(name.as_str().chars().count(), Name::MAX_LEN);
+        assert_eq!(name.as_str().chars().count(), 19);
         assert!(Name::was_truncated(long));
         assert!(!Name::was_truncated("Front Path"));
         assert!(Name::new("   ").is_err());

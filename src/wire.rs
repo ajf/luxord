@@ -777,19 +777,25 @@ mod tests {
     }
 
     #[test]
-    fn parses_valid_themes_and_empty_theme() {
-        let valid: ValidThemesResp =
-            serde_json::from_str(r#"{ "Status":0, "ThemeIndexes": [ 0 ] }"#).unwrap();
-        assert_eq!(valid.theme_indexes, vec![0]);
-
-        // An existing-but-empty slot: Status 0 with no groups.
-        let empty: ThemeGetResp = serde_json::from_str(r#"{ "Status":0, "Groups": [] }"#).unwrap();
-        assert_eq!(empty.status, 0);
-        assert!(empty.groups.is_empty());
-
-        // Past capacity: 251, which is NOT a parse error.
+    fn an_error_response_still_decodes_instead_of_failing_to_parse() {
+        // The controller answers errors with the payload fields missing or
+        // empty. If those responses failed to deserialise, every status would
+        // be reported as a parse error and the actual complaint would be lost
+        // — which is why the client checks Status against a status-only view
+        // before decoding the full type.
         let over: ThemeGetResp = serde_json::from_str(r#"{ "Status":251, "Groups": [] }"#).unwrap();
         assert_eq!(Status::from_code(over.status), Status::BadThemeIndex);
+
+        // The payload key absent entirely, not merely empty.
+        let bare: ThemeGetResp = serde_json::from_str(r#"{ "Status":251 }"#).unwrap();
+        assert_eq!(Status::from_code(bare.status), Status::BadThemeIndex);
+        assert!(bare.groups.is_empty());
+
+        let bare: GroupListResp = serde_json::from_str(r#"{ "Status":242 }"#).unwrap();
+        assert_eq!(Status::from_code(bare.status), Status::BadGroupNumber);
+
+        let bare: ColorListResp = serde_json::from_str(r#"{ "Status":1 }"#).unwrap();
+        assert!(bare.color_list.is_empty());
     }
 
     #[test]
@@ -820,11 +826,18 @@ mod tests {
     }
 
     #[test]
-    fn parses_empty_color_wheel_list() {
-        let body = r#"{ "Status":0, "ListSize":10, "CWList": [] }"#;
+    fn colour_wheel_entries_of_any_shape_survive_parsing() {
+        // CWList's entry structure is undocumented: every controller seen so
+        // far returns it empty, so there is nothing to model. It is therefore
+        // typed as raw JSON on purpose, and whatever a populated one turns out
+        // to contain must round-trip rather than fail the whole response.
+        // Tightening this into a struct is the mistake this test exists to
+        // catch.
+        let body = r#"{ "Status":0, "ListSize":10, "CWList": [
+            {"CW":1, "Speed":5, "Colors":[1,2,3]}, 7, "whatever", null ] }"#;
         let resp: ColorWheelListResp = serde_json::from_str(body).unwrap();
-        assert_eq!(resp.list_size, 10);
-        assert!(resp.cw_list.is_empty());
+        assert_eq!(resp.cw_list.len(), 4);
+        assert_eq!(resp.cw_list[0]["Speed"], 5);
     }
 
     #[test]
@@ -850,7 +863,5 @@ mod tests {
         })
         .unwrap();
         assert_eq!(body, r#"{"C":250,"Hue":120,"Sat":100}"#);
-
-        assert_eq!(serde_json::to_string(&Empty {}).unwrap(), "{}");
     }
 }

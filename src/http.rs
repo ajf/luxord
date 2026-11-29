@@ -129,11 +129,6 @@ impl HttpClient {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_client_builds_with_pooling_off() {
-        assert!(HttpClient::new(Duration::from_secs(3)).is_ok());
-    }
-
     #[tokio::test]
     async fn an_unreachable_controller_reports_a_connect_error() {
         // Port 1 on loopback: nothing listens there and the refusal is

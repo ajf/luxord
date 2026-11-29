@@ -1242,9 +1242,17 @@ mod tests {
             drop_every_nth: Some(3),
             ..Faults::default()
         }));
+        let stats = client.stats();
         for _ in 0..5 {
             client.group_list().await.unwrap();
         }
+        // Without this the test would still pass if the fault injection
+        // quietly stopped working, which is the only way it could fail.
+        assert!(
+            stats.retries.load(Ordering::Relaxed) > 0,
+            "reads succeeded without retrying; the drops are not being injected"
+        );
+        assert!(stats.transport_errors.load(Ordering::Relaxed) > 0);
     }
 
     #[tokio::test]

@@ -1188,15 +1188,36 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn assigning_a_fixture_to_a_group() {
+    async fn fixture_assignment_rejects_a_bad_group_before_the_wire() {
+        // Group 0 is not a group number. Caught locally, so the controller
+        // never sees it.
         let h = harness(Simulator::new()).await;
-        h.dispatcher
+        let before = h.sim.with(|sim| sim.requests);
+        let error = h
+            .dispatcher
             .apply(Command::Admin(AdminAction::AssignLight {
                 serial: 654321,
-                group: 1,
+                group: 0,
             }))
             .await
-            .unwrap();
-        // Nothing to observe on the controller, but it must not error.
+            .unwrap_err();
+        assert!(error.contains("group number"), "{error}");
+        assert_eq!(h.sim.with(|sim| sim.requests), before);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn fixture_assignment_surfaces_an_unknown_group_from_the_controller() {
+        // Group 200 is a valid number that does not exist on this controller,
+        // so the rejection has to come back over the wire as status 242.
+        let h = harness(Simulator::new()).await;
+        let error = h
+            .dispatcher
+            .apply(Command::Admin(AdminAction::AssignLight {
+                serial: 654321,
+                group: 200,
+            }))
+            .await
+            .unwrap_err();
+        assert!(error.contains("242"), "{error}");
     }
 }
