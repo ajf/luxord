@@ -1,3 +1,4 @@
 target/
 capture/flows/
 capture/.mitm/
+__pycache__/
