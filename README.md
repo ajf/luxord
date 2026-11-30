@@ -4,3 +4,17 @@
     <img src="assets/logo.svg" alt="luxord" width="250" height="90">
   </picture>
 </p>
+
+<p align="center">Connect your Luxor FX Luminaire lighting controller to Home Assistant</p>
+
+<p align="center">
+  <a href="https://github.com/ajf/luxord/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ajf/luxord/ci.yml?branch=main&style=flat-square&label=ci" alt="CI status"></a>
+  <a href="https://github.com/ajf/luxord/releases"><img src="https://img.shields.io/github/v/release/ajf/luxord?style=flat-square&label=release" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=flat-square" alt="License: GPL-3.0-or-later"></a>
+</p>
+
+- Every lighting group becomes a Home Assistant light
+- Full colour and animated colour wheels on ZDC fixtures
+- Use FX Luminaire themes as scenes
+- Integrates with Home Assistant's native MQTT integration
+- Clean-room protocol spec, validated against real hardware
