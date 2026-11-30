@@ -23,7 +23,26 @@
 
 ## Installation
 
-TODO
+### Container
+
+    podman pull ghcr.io/ajf/luxord:latest      # or docker
+    podman run --rm \
+      -v /etc/luxord/config.toml:/etc/luxord/config.toml:ro \
+      -p 9128:9128 \
+      ghcr.io/ajf/luxord:latest
+
+Or build it yourself:
+
+    podman build -t luxord -f packaging/Containerfile .
+
+### systemd
+
+`packaging/luxord.container` is a Podman Quadlet; drop it in
+`/etc/containers/systemd/`.
+
+### From source
+
+    cargo build --release      # target/release/luxord
 
 ## Tested hardware
 
