@@ -13,8 +13,20 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=flat-square" alt="License: GPL-3.0-or-later"></a>
 </p>
 
+## Features
+
 - Every lighting group becomes a Home Assistant light
 - Full colour and animated colour wheels on ZDC fixtures
 - Use FX Luminaire themes as scenes
 - Integrates with Home Assistant's native MQTT integration
 - Clean-room protocol spec, validated against real hardware
+
+## Installation
+
+TODO
+
+## Tested hardware
+
+- Tested with a FX Luminaire ZDC controller
+
+
