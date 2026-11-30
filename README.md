@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://github.com/ajf/luxord/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ajf/luxord/ci.yml?branch=main&style=flat-square&label=ci" alt="CI status"></a>
-  <a href="https://github.com/ajf/luxord/releases"><img src="https://img.shields.io/github/v/release/ajf/luxord?style=flat-square&label=release" alt="Latest release"></a>
+  <a href="https://github.com/ajf/luxord/releases"><img src="https://img.shields.io/github/v/release/ajf/luxord?style=flat-square&label=release&cacheSeconds=3600" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=flat-square" alt="License: GPL-3.0-or-later"></a>
 </p>
 
@@ -46,6 +46,8 @@ Or build it yourself:
 
 ## Tested hardware
 
-- Tested with a FX Luminaire ZDC controller
+- **Controller** — FX Luminaire Luxor 2 (ZDTWO) over Wi-Fi
+- **Fixtures** — 38 ZDC colour fixtures across 37 groups
 
-
+ZD and ZDC controllers spell the same JSON fields differently. luxord reads
+both, but only Luxor 2 has been tested against real hardware.
