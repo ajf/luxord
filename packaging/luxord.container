@@ -1,0 +1,23 @@
+# Podman Quadlet for luxord. Copy to /etc/containers/systemd/ and run
+#   systemctl daemon-reload && systemctl start luxord
+#
+# Expects a config at /etc/luxord/config.toml; see config.example.toml.
+[Unit]
+Description=luxord - FX Luminaire Luxor bridge (MQTT + Prometheus)
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+Image=ghcr.io/ajf/luxord:latest
+ContainerName=luxord
+Volume=/etc/luxord/config.toml:/etc/luxord/config.toml:ro
+PublishPort=9128:9128
+Environment=LUXORD_LOG=info
+Timezone=UTC
+
+[Service]
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
