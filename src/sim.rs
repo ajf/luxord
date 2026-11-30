@@ -1270,11 +1270,11 @@ mod tests {
 
     #[test]
     fn reproduces_the_live_validation_values() {
-        let mut sim = Simulator::new().with_name("lxtwo-670908805");
+        let mut sim = Simulator::new().with_name("lxtwo-000000000");
 
         assert_eq!(
             sim.handle("/ControllerName.json", "{}"),
-            r#"{ "Status":0, "Controller":"lxtwo-670908805", "ConnType":"WiFi", "RSSI":53 }"#
+            r#"{ "Status":0, "Controller":"lxtwo-000000000", "ConnType":"WiFi", "RSSI":53 }"#
         );
         assert_eq!(
             sim.handle("/GroupListGet.json", "{}"),

@@ -480,7 +480,7 @@ mod tests {
     #[test]
     fn generation_comes_from_the_name_prefix() {
         assert_eq!(
-            Generation::from_controller_name("lxtwo-670908805"),
+            Generation::from_controller_name("lxtwo-000000000"),
             Generation::LxTwo
         );
         assert_eq!(Generation::from_controller_name("lxzdc-1"), Generation::Zdc);

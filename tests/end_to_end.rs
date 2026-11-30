@@ -64,7 +64,7 @@ async fn harness_with(sim: Simulator) -> Harness {
 async fn harness() -> Harness {
     harness_with(
         Simulator::new()
-            .with_name("lxtwo-670908805")
+            .with_name("lxtwo-000000000")
             .with_groups(&[("Front Path", 1, 0, 0), ("Uplights", 2, 0, 0)]),
     )
     .await
@@ -86,7 +86,7 @@ fn with_sim<R>(sim: &Arc<Mutex<Simulator>>, f: impl FnOnce(&mut Simulator) -> R)
 async fn reads_the_controller_over_real_http() {
     let h = harness().await;
     let identity = h.client.controller_name().await.expect("identity");
-    assert_eq!(identity.name, "lxtwo-670908805");
+    assert_eq!(identity.name, "lxtwo-000000000");
     assert_eq!(identity.generation, Generation::LxTwo);
 
     let snapshot = h.snapshots.borrow().clone();
@@ -140,7 +140,7 @@ async fn the_http_client_reads_a_body_delimited_only_by_connection_close() {
     assert!(response.body.trim().starts_with('{'), "{}", response.body);
     assert!(response.body.trim().ends_with('}'), "{}", response.body);
     assert!(
-        response.body.contains("lxtwo-670908805"),
+        response.body.contains("lxtwo-000000000"),
         "{}",
         response.body
     );
@@ -252,7 +252,7 @@ async fn discovery_announces_every_entity_a_fresh_controller_needs() {
     let device = DeviceInfo {
         node_id: "luxor_test".to_string(),
         display_name: "Landscape Lighting".to_string(),
-        controller_name: "lxtwo-670908805".to_string(),
+        controller_name: "lxtwo-000000000".to_string(),
         generation: Generation::LxTwo,
     };
     let snapshot = h.snapshots.borrow().clone();

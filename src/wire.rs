@@ -709,7 +709,7 @@ mod tests {
     #[test]
     fn parses_controller_name() {
         let body =
-            r#"{ "Status":0, "Controller":"lxtwo-670908805", "ConnType":"WiFi", "RSSI":53 }"#;
+            r#"{ "Status":0, "Controller":"lxtwo-000000000", "ConnType":"WiFi", "RSSI":53 }"#;
         let resp: ControllerNameResp = serde_json::from_str(body).unwrap();
         assert_eq!(resp.status, 0);
         let identity = resp.into_identity();
