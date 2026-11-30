@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 250 90" width="250" height="90" role="img" aria-label="luxord">
+  <title>luxord</title>
+  <defs>
+    <!-- Light spilling from the fixture: strongest at the shade, gone by the ground. -->
+    <linearGradient id="beam" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F2B135" stop-opacity="0.55"/>
+      <stop offset="55%" stop-color="#F2B135" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#F2B135" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFD37A" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#F2B135" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <style>
+    /* Mid-tones chosen to read on both light and dark backgrounds, since
+       GitHub renders READMEs in either and may strip media queries. */
+    .fixture { fill: #8C96A3; }
+    .ground  { stroke: #8C96A3; stroke-opacity: 0.35; }
+    .word    { fill: #8C96A3; }
+    .lux     { fill: #E9A63A; }
+    .tag     { fill: #8C96A3; fill-opacity: 0.75; }
+    @media (prefers-color-scheme: dark) {
+      .fixture { fill: #A9B2BD; }
+      .ground  { stroke: #A9B2BD; }
+      .word    { fill: #C3CBD5; }
+      .tag     { fill: #C3CBD5; }
+    }
+  </style>
+
+  <!-- Path light, left. Shade, stem, spike, and the pool of light it throws. -->
+  <g transform="translate(6,0)">
+    <path d="M 20 74 L 33 36 L 45 36 L 58 74 Z" fill="url(#beam)"/>
+    <ellipse cx="39" cy="35" rx="13" ry="6" fill="url(#glow)"/>
+    <path d="M 23 34 Q 39 20 55 34 Z" class="fixture"/>
+    <rect x="37.4" y="34" width="3.2" height="30" rx="1.1" class="fixture"/>
+    <path d="M 37.4 64 L 40.6 64 L 39 74 Z" class="fixture"/>
+    <line x1="18" y1="74.5" x2="60" y2="74.5" class="ground" stroke-width="1.2" stroke-linecap="round"/>
+  </g>
+
+  <!-- Wordmark. "lux" is the light; "ord" is the daemon that orders it. -->
+  <text x="88" y="54"
+        font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
+        font-size="35" font-weight="600" letter-spacing="-0.8">
+    <tspan class="lux">lux</tspan><tspan class="word">ord</tspan>
+  </text>
+
+  <text x="90" y="70"
+        font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
+        font-size="7.6" font-weight="500" letter-spacing="1.25" class="tag">
+    FX LUXOR → HOME ASSISTANT
+  </text>
+</svg>
