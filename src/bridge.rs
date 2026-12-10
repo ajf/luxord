@@ -523,13 +523,21 @@ impl Bridge {
         //
         // Separating them means publishes can await freely, because something
         // is always draining.
-        let (incoming_tx, mut incoming) = mpsc::channel::<Incoming>(64);
+        //
+        // That only holds if the pump itself never blocks. It used to forward
+        // every packet into a bounded channel, PubAcks included: a state
+        // publish of more than 64 QoS 1 messages, made while this loop was
+        // busy publishing, filled the channel with acks, blocked the pump, and
+        // so stopped the loop again. Keepalives stopped, the broker dropped
+        // us and published the LWT, and nothing ever reconnected. So: forward
+        // only the packets the bridge acts on, and never wait to forward them.
+        let (incoming_tx, mut incoming) = mpsc::unbounded_channel::<Incoming>();
         let pump = tokio::spawn(async move {
             let mut eventloop = eventloop;
             loop {
                 match eventloop.poll().await {
-                    Ok(Event::Incoming(packet)) => {
-                        if incoming_tx.send(packet).await.is_err() {
+                    Ok(Event::Incoming(packet @ (Incoming::ConnAck(_) | Incoming::Publish(_)))) => {
+                        if incoming_tx.send(packet).is_err() {
                             return; // bridge gone
                         }
                     }
